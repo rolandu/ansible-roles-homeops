@@ -5,6 +5,12 @@ Thumbs.db
 .vscode/
 *.code-workspace
 
+# Obsidian workspace state and trash
+.obsidian/workspace.json
+.obsidian/workspaces.json
+.obsidian/workspace-mobile.json
+.trash/
+
 # Ansible
 *.retry
 .ansible-tmp/
