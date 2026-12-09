@@ -108,7 +108,7 @@
           - not healthy_nmcli_calls.stat.exists
           - healthy_watchdog.stdout_lines | length == 1
           - healthy_watchdog.stdout_lines[0] is match(watchdog_timestamp_pattern)
-          - healthy_watchdog.stdout_lines[0] is search('Watchdog check succeeded for scenario_vpn_client: dig=true ping=true')
+          - "healthy_watchdog.stdout_lines[0] is search('Watchdog check succeeded for scenario_vpn_client: dig=true ping=true')"
 
     - name: Make DNS check fail
       ansible.builtin.file:
@@ -133,7 +133,7 @@
           - dig_failure_watchdog.stdout_lines | length == 2
           - dig_failure_watchdog.stdout_lines[0] is match(watchdog_timestamp_pattern)
           - dig_failure_watchdog.stdout_lines[1] is match(watchdog_timestamp_pattern)
-          - dig_failure_watchdog.stdout_lines[0] is search('Watchdog check failed for scenario_vpn_client: dig=false ping=true; restarting')
+          - "dig_failure_watchdog.stdout_lines[0] is search('Watchdog check failed for scenario_vpn_client: dig=false ping=true; restarting')"
           - dig_failure_watchdog.stdout_lines[1] is search('Restarted scenario_vpn_client successfully')
           - dig_failure_watchdog.stdout is not search('raw nmcli')
 
@@ -168,7 +168,7 @@
           - ping_failure_watchdog.stdout_lines | length == 2
           - ping_failure_watchdog.stdout_lines[0] is match(watchdog_timestamp_pattern)
           - ping_failure_watchdog.stdout_lines[1] is match(watchdog_timestamp_pattern)
-          - ping_failure_watchdog.stdout_lines[0] is search('Watchdog check failed for scenario_vpn_client: dig=true ping=false; restarting')
+          - "ping_failure_watchdog.stdout_lines[0] is search('Watchdog check failed for scenario_vpn_client: dig=true ping=false; restarting')"
           - ping_failure_watchdog.stdout_lines[1] is search('Restarted scenario_vpn_client successfully')
           - ping_failure_watchdog.stdout is not search('raw nmcli')
 

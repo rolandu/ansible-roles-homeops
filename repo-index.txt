@@ -170,6 +170,7 @@ scripts/index-repo.sh: Bash indexer that lists Git-visible repo files and preser
 tests/docker-installer.sh: Helper script for installing or preparing Docker support for local scenario tests.
 tests/lint-report.txt: Generated ansible-lint backlog report for the current role lint state.
 tests/lint-roles.sh: Helper script that runs ansible-lint role by role and can refresh a repo-local lint report.
+tests/openvpn/test_regressions.py: Local CA bootstrap, service-order and multi-gateway route regressions without managed hosts.
 tests/scenarios/README.md: Documentation for Docker-backed role scenario tests and their shared conventions.
 tests/scenarios/_common/ubuntu-ssh-target/Dockerfile: Shared Ubuntu SSH target image used by Docker-backed scenario tests.
 tests/scenarios/automatic_updates_debian_ubuntu/converge.yml: Scenario converge playbook for the automatic updates role.

@@ -115,6 +115,19 @@
     fail_msg: >-
       NetworkManager connection {{ openvpn_client_connection_name }} is missing after import.
 
+# Compare the policy before/after applying it. Reconnect only when the profile,
+# effective policy or active state requires it; repeated deployment stays quiet.
+- name: Define NetworkManager policy fields
+  ansible.builtin.set_fact:
+    openvpn_client_nm_policy_fields: connection.autoconnect,connection.autoconnect-retries,vpn.timeout,vpn.data,ipv4.never-default,ipv6.never-default,ipv4.ignore-auto-dns,ipv4.dns-priority,ipv4.dns-search,ipv6.dns-search
+
+- name: Read current NetworkManager policy
+  ansible.builtin.command:
+    argv: [nmcli, '-g', "{{ openvpn_client_nm_policy_fields }}", connection, show, "{{ openvpn_client_connection_name }}"]
+  register: openvpn_client_nm_policy_before
+  changed_when: false
+  no_log: true
+
 # make sure networkmanager keeps the connection alive
 - name: Ensure NetworkManager base connection settings
   command: >-
@@ -165,12 +178,34 @@
     ipv6.dns-search "{{ openvpn_dns_domains_search | join(',') }}"
   changed_when: false
 
+- name: Read applied NetworkManager policy
+  ansible.builtin.command:
+    argv: [nmcli, '-g', "{{ openvpn_client_nm_policy_fields }}", connection, show, "{{ openvpn_client_connection_name }}"]
+  register: openvpn_client_nm_policy_after
+  changed_when: false
+  no_log: true
+
+- name: Read active NetworkManager connections
+  ansible.builtin.command: nmcli -t -f NAME connection show --active
+  register: openvpn_client_nm_active
+  changed_when: false
+
+- name: Determine whether the VPN needs activation
+  ansible.builtin.set_fact:
+    openvpn_client_nm_needs_activation: >-
+      {{ openvpn_client_config_copy is changed
+         or openvpn_client_nm_import is changed
+         or openvpn_client_nm_policy_before.stdout != openvpn_client_nm_policy_after.stdout
+         or openvpn_client_connection_name not in openvpn_client_nm_active.stdout_lines }}
+
 - name: Bring down NetworkManager connection before restart
+  when: openvpn_client_nm_needs_activation | bool
   command: nmcli connection down "{{ openvpn_client_connection_name }}"
   failed_when: false
   changed_when: false
 
 - name: Bring up NetworkManager connection
+  when: openvpn_client_nm_needs_activation | bool
   command: nmcli connection up "{{ openvpn_client_connection_name }}"
   register: openvpn_client_nm_up
   changed_when: openvpn_client_nm_up.rc == 0

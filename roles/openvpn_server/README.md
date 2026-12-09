@@ -65,7 +65,7 @@ Protocol note: we default to `udp` with `dual_stack: true`, rendering `proto udp
 
 ### Client types
 
-- `gateway`: may serve one or more LANs behind it; CCD gets `iroute` entries for `gateway_networks`, and clients get LAN route guards/pull-filters accordingly. Gateway nodes also enable forwarding/rp_filter loosening in the client role.
+- `gateway`: may serve one or more LANs behind it; CCD gets `iroute` entries for its own `gateway_networks` and pushed routes for other gateways’ LANs. Own LAN routes remain local, protected by exported pull-filters. Gateway nodes also enable forwarding/rp_filter loosening in the client role.
 - `roaming`: typical laptop/remote/server; accepts pushed LAN routes and has no forwarding enabled.
 - `local`: meant to stay on a certain LAN; receives pull-filter to ignore selected LAN routes (prevents hairpin) via `local_ignore_networks`, but otherwise acts like roaming. Good for export-only static devices, like local servers, that are in the same network as a gateway.
 
@@ -120,6 +120,8 @@ openvpn_config:
     clients:
       - { name: laptop1 }
 ```
+
+Fresh CA creation supplies both noninteractive password input and output while keeping the CA key encrypted. Client certificates are issued before CRL publication so the first convergence already covers the final PKI index. The server is started and pending handlers are flushed before service/port verification.
 
 The role installs OpenVPN + EasyRSA, builds CA/server/client certs, writes `openvpn-server@<vpn_name>` configs under `openvpn_server_dir`, enforces forwarding/rp_filter sysctls, renders CCD files, and exports inline client bundles to the controller under `openvpn_client_local_dir_base/<vpn_name>/<vpn_name>_<client>.ovpn`.
 

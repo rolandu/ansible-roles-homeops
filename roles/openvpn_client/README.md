@@ -25,7 +25,7 @@ Install and configure an OpenVPN client from exported inline `.ovpn` profiles. T
 - `openvpn-client`-path: drops the exported `.ovpn` as a systemd instance config, manages `openvpn-client@<vpn>_<client>`, and always installs a systemd drop-in to pass OpenVPN’s pushed DNS data to the active resolver:
   - If `systemd-resolved` is running, the role installs `openvpn-systemd-resolved` and wires `update-systemd-resolved` via `--up/--down --down-pre`.
 - Otherwise it falls back to `update-resolv-conf`. A custom script path provided via `dns_helper_script_override` is used directly (skipping discovery) and works for either resolver helper.
-- *NetworkManager*-path: imports the `.ovpn` via `nmcli`, keeps the connection alive, and optionally installs a dispatcher auto-connect script.
+- *NetworkManager*-path: imports the `.ovpn` via `nmcli`, keeps the connection alive, and optionally installs a dispatcher auto-connect script. An active connection is cycled only when its profile or effective managed policy changes; an inactive connection is activated. An unchanged deployment preserves the tunnel.
 - An optional per-client NetworkManager watchdog checks both DNS resolution and VPN-internal reachability. If either check fails, it cycles the exact `nmcli` connection.
 - Copies the exported config bundle from the controller to `<conf_dir>/<vpn_name>_<client>.conf` and applies gateway sysctls when requested.
 - Client roles (`gateway`/`roaming`/`local`) and their semantics are defined in the server's README, since the server schema is the single source of truth.

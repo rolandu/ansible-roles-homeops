@@ -24,11 +24,20 @@
     openvpn_dns_servers: "{{ ovpn_server.openvpn_dns_servers | default(openvpn_default_dns_servers) }}"
     openvpn_dns_domain: "{{ ovpn_server.openvpn_dns_domain | default(openvpn_default_dns_domain) }}"
     openvpn_ca_passphrase: "{{ ovpn_server.openvpn_ca_passphrase }}"
-    openvpn_ca_build_env: "{{ {'EASYRSA_PASSOUT': 'pass:' + openvpn_ca_passphrase} if openvpn_ca_passphrase | default('') | trim | length > 0 else {} }}"
-    openvpn_ca_sign_env: "{{ {'EASYRSA_PASSIN': 'pass:' + openvpn_ca_passphrase} if openvpn_ca_passphrase | default('') | trim | length > 0 else {} }}"
     openvpn_mgmt_password: "{{ ovpn_server.openvpn_mgmt_password }}"
     openvpn_mgmt_port: "{{ ovpn_server.openvpn_mgmt_port | default(openvpn_default_mgmt_port) }}"
     openvpn_mgmt_bind: "{{ ovpn_server.openvpn_mgmt_bind | default(openvpn_default_mgmt_bind) }}"
+
+# set_fact values in one task cannot reference facts created by that same task.
+# EasyRSA needs PASSOUT for key encryption and PASSIN to read that new key.
+- name: Derive CA command environments ({{ openvpn_vpn_name }})
+  no_log: true
+  ansible.builtin.set_fact:
+    openvpn_ca_build_env:
+      EASYRSA_PASSOUT: "pass:{{ openvpn_ca_passphrase }}"
+      EASYRSA_PASSIN: "pass:{{ openvpn_ca_passphrase }}"
+    openvpn_ca_sign_env:
+      EASYRSA_PASSIN: "pass:{{ openvpn_ca_passphrase }}"
 
 - name: Build gateway network list ({{ openvpn_vpn_name }})
   set_fact:
@@ -316,6 +325,20 @@
     mode: "u=rwx,g=rwx,o="
   notify: Restart OpenVPN server instance
 
+# Finalize the PKI index before CRL publication, including fresh clients.
+- name: Build client certificates
+  vars:
+    ovpn_client_name: "{{ ovpn_client.name }}"
+  command: ./easyrsa --batch build-client-full {{ ovpn_client_name }} nopass
+  args:
+    chdir: "{{ easyrsa_dir }}"
+    creates: "{{ easyrsa_dir }}/pki/issued/{{ ovpn_client_name }}.crt"
+  environment: "{{ openvpn_ca_sign_env }}"
+  loop: "{{ openvpn_clients }}"
+  loop_control:
+    loop_var: ovpn_client
+    label: "{{ ovpn_client.name | default('unnamed') }}"
+
 - name: Configure and run CRL renewal ({{ openvpn_vpn_name }})
   ansible.builtin.include_tasks: crl_renewal.yml
 
@@ -381,24 +404,6 @@
     reload: true
   notify: Restart OpenVPN server instance
 
-- name: Verify OpenVPN service is active ({{ openvpn_vpn_name }})  # noqa: command-instead-of-module
-  command: "systemctl is-active openvpn-server@{{ openvpn_vpn_name }}"
-  register: openvpn_service_status
-  changed_when: false
-  failed_when: openvpn_service_status.stdout.strip() not in ['active', 'activating']
-  when: not ansible_check_mode
-  notify: Restart OpenVPN server instance
-
-- name: Wait for OpenVPN TCP port (if applicable) ({{ openvpn_vpn_name }})
-  wait_for:
-    port: "{{ openvpn_port }}"
-    state: started
-    timeout: 30
-  when:
-    - not ansible_check_mode
-    - openvpn_proto_base == 'tcp'
-  notify: Restart OpenVPN server instance
-
 - name: Ensure ownership and 0770 on server directories ({{ openvpn_vpn_name }})
   file:
     path: "{{ item }}"
@@ -436,19 +441,25 @@
 - name: Flush handlers for this VPN instance
   ansible.builtin.meta: flush_handlers
 
-# Client setup
-- name: Build client certificates
-  vars:
-    ovpn_client_name: "{{ ovpn_client.name }}"
-  command: ./easyrsa --batch build-client-full {{ ovpn_client_name }} nopass
-  args:
-    chdir: "{{ easyrsa_dir }}"
-    creates: "{{ easyrsa_dir }}/pki/issued/{{ ovpn_client_name }}.crt"
-  environment: "{{ openvpn_ca_sign_env }}"
-  loop: "{{ openvpn_clients }}"
-  loop_control:
-    loop_var: ovpn_client
-    label: "{{ ovpn_client.name | default('unnamed') }}"
+# Verify the started/restarted instance, including first deployment.
+- name: Verify OpenVPN service is active ({{ openvpn_vpn_name }})  # noqa: command-instead-of-module
+  command: "systemctl is-active openvpn-server@{{ openvpn_vpn_name }}"
+  register: openvpn_service_status
+  changed_when: false
+  failed_when: openvpn_service_status.stdout.strip() not in ['active', 'activating']
+  when: not ansible_check_mode
+  notify: Restart OpenVPN server instance
+
+- name: Wait for OpenVPN TCP port (if applicable) ({{ openvpn_vpn_name }})
+  wait_for:
+    port: "{{ openvpn_port }}"
+    state: started
+    timeout: 30
+  when:
+    - not ansible_check_mode
+    - openvpn_proto_base == 'tcp'
+  notify: Restart OpenVPN server instance
+
 
 - name: Render CCD entries per client
   vars:
