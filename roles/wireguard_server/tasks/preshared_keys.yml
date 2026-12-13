@@ -7,6 +7,9 @@
     client_dir: "{{ wireguard_client_config_dir }}"
     peers: "{{ wireguard_peers }}"
     generated_peer_keys: "{{ wireguard_generate_peer_keys_on_server }}"
+    interface: "{{ wireguard_interface if wireguard_manage_service | bool else omit }}"
+  register: wireguard_server_psk_state
+  notify: restart wireguard
 
 - name: Read enabled peer preshared keys
   ansible.builtin.slurp:

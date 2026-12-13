@@ -190,6 +190,36 @@ class Persistence(unittest.TestCase):
         self.assertEqual(identity.read_text(), 'fixture identity')
         self.assertEqual(self.key_path().read_text().strip(), KEY)
 
+class RuntimeRecovery(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.keys = Path(self.temporary.name)
+        (self.keys / 'peer_phone_preshared.key').write_text(KEY)
+        self.peers = [{'name': 'phone', 'public_key': 'public-phone'}]
+
+    def compare(self, live, interfaces='wg0\n', rc=0):
+        replies = [subprocess.CompletedProcess([], 0, interfaces, ''), subprocess.CompletedProcess([], rc, live, '')]
+        with patch.object(psks.subprocess, 'run', side_effect=replies):
+            return psks.runtime_requires_restart('wg0', self.keys, self.peers, False)
+
+    def test_interrupted_activation_queues_restart(self):
+        self.assertTrue(self.compare('public-phone\t(none)\n'))
+
+    def test_matching_runtime_needs_no_restart(self):
+        self.assertFalse(self.compare('public-phone\t' + KEY + '\n'))
+
+    def test_interrupted_opt_out_queues_restart(self):
+        self.peers[0]['preshared_key_enabled'] = False
+        self.assertTrue(self.compare('public-phone\t' + KEY + '\n'))
+        self.assertFalse(self.compare('public-phone\t(none)\n'))
+
+    def test_stopped_interface_needs_no_extra_restart(self):
+        self.assertFalse(self.compare('', interfaces=''))
+
+    def test_stale_extra_peer_requires_restart(self):
+        self.assertTrue(self.compare('public-phone\t' + KEY + '\nother-peer\t(none)\n'))
+
 
 if __name__ == '__main__':
     unittest.main()

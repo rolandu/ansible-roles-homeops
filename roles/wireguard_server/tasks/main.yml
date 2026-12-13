@@ -31,6 +31,7 @@
       - item.name is defined
       - item.name is match('^[A-Za-z0-9_.-]+$')
       - item.preshared_key_enabled is not defined or item.preshared_key_enabled is boolean
+      - not (item.preshared_key_enabled | default(true)) or not (wireguard_save_config | bool)
       - item.addresses is defined
       - item.addresses | length > 0
       - wireguard_generate_peer_keys_on_server | bool or item.public_key is defined
@@ -41,6 +42,7 @@
     fail_msg: >-
       Each WireGuard peer needs a safe name and at least one tunnel address.
       preshared_key_enabled must be a boolean when supplied (default true).
+      Enabled PSKs require wireguard_save_config false to preserve managed state.
       If server-side peer key generation is disabled, public_key is required.
       If client config generation is enabled, client_allowed_ips is required.
   loop: "{{ wireguard_peers }}"

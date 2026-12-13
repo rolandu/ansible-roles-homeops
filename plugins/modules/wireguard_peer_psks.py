@@ -17,36 +17,56 @@ import tempfile
 DOCUMENTATION = r'''
 module: wireguard_peer_psks
 short_description: Preserve and atomically create server-owned per-peer PSKs
+description:
+  - Internal persistence helper used by the WireGuard server role.
+  - Generates keys on the managed server and returns no key material.
+author:
+  - rolandu
 options:
   key_dir:
+    description: Private server directory containing keys and managed markers.
     type: path
     required: true
   server_config:
+    description: Existing server profile inspected for prior PSKs.
     type: path
     required: true
   client_dir:
+    description: Existing generated client profile directory.
     type: path
     required: true
   peers:
+    description: Role peer definitions with optional boolean preshared_key_enabled.
     type: list
     elements: dict
     required: true
+  interface:
+    description: Optional managed interface whose live PSKs must agree with persisted state.
+    type: str
   generated_peer_keys:
+    description: Read peer public identities from server-generated public key files.
     type: bool
     default: true
-supports_check_mode: true
+attributes:
+  check_mode:
+    support: full
+    description: Inspect existing state and predict changes without creating files.
 '''
 EXAMPLES = r'''
 - name: Preserve server-side preshared keys
-  wireguard_peer_psks:
+  rolandu.homeops.wireguard_peer_psks:
     key_dir: /etc/wireguard/keys
     server_config: /etc/wireguard/wg0.conf
     client_dir: /opt/wireguard-clients
     peers: "{{ wireguard_peers }}"
 '''
 RETURN = r'''
+restart_required:
+  description: Whether an existing live interface needs its interrupted configuration restart.
+  type: bool
+  returned: always
 changed:
-  description: Whether keys, managed markers or permissions changed.
+  description: Whether keys, managed markers, permissions or live PSKs need reconciliation.
   type: bool
   returned: always
 '''
@@ -192,6 +212,32 @@ def reconcile_locked(key_dir, server_config, client_dir, peers, generated_peer_k
     return changed
 
 
+def runtime_requires_restart(interface, key_dir, peers, generated_peer_keys=True):
+    """Detect an interrupted handler without returning live or persisted secrets."""
+    interfaces = subprocess.run(["wg", "show", "interfaces"], check=True, capture_output=True, text=True)
+    if interface not in interfaces.stdout.split():
+        return False  # The role will start a new interface from its rendered profile.
+    result = subprocess.run(["wg", "show", interface, "preshared-keys"], check=True, capture_output=True, text=True)
+    try:
+        live = dict(line.split() for line in result.stdout.splitlines())
+    except ValueError:
+        raise StateError("Cannot inspect live WireGuard PSK state safely.") from None
+    zero = base64.b64encode(bytes(32)).decode()
+    live = {identity: None if value in ("(none)", zero) else value for identity, value in live.items()}
+    expected = {}
+    for peer in peers:
+        name = peer["name"]
+        if generated_peer_keys:
+            public = Path(key_dir) / ("peer_" + name + "_public.key")
+            if not regular(public):
+                raise StateError("Missing peer public identity while inspecting live PSKs.")
+            identity = public.read_text().strip()
+        else:
+            identity = peer["public_key"]
+        expected[identity] = read_key(Path(key_dir) / ("peer_" + name + "_preshared.key")) if peer.get("preshared_key_enabled", True) else None
+    return expected != live
+
+
 def main():
     from ansible.module_utils.basic import AnsibleModule
     module = AnsibleModule(
@@ -201,15 +247,22 @@ def main():
             client_dir=dict(type="path", required=True),
             peers=dict(type="list", elements="dict", required=True),
             generated_peer_keys=dict(type="bool", default=True),
+            interface=dict(type="str"),
         ), supports_check_mode=True,
     )
     try:
-        changed = reconcile(**module.params, check_mode=module.check_mode)
+        settings = {key: value for key, value in module.params.items() if key != "interface"}
+        changed = reconcile(**settings, check_mode=module.check_mode)
+        restart_required = False
+        if module.params["interface"] and not module.check_mode:
+            restart_required = runtime_requires_restart(
+                module.params["interface"], module.params["key_dir"], module.params["peers"], module.params["generated_peer_keys"]
+            )
     except StateError as error:
         module.fail_json(msg=str(error))
     except (OSError, ValueError, UnicodeError, subprocess.SubprocessError):
         module.fail_json(msg="Cannot safely manage WireGuard PSKs; check protected state and wg availability.")
-    module.exit_json(changed=changed)
+    module.exit_json(changed=changed or restart_required, restart_required=restart_required)
 
 
 if __name__ == "__main__":
