@@ -10,6 +10,10 @@ SaveConfig = {{ 'true' if wireguard_save_config | bool else 'false' }}
 # Peer: {{ peer.name }}
 [Peer]
 PublicKey = {{ wireguard_peer_public_keys[peer.name] }}
+{% if peer.preshared_key_enabled | default(true) %}
+{% set psk = wireguard_server_peer_preshared_key_files.results | selectattr('item.name', 'equalto', peer.name) | first %}
+PresharedKey = {{ psk.content | b64decode | trim }}
+{% endif %}
 AllowedIPs = {{ peer.server_allowed_ips | default(peer.addresses | join(', ')) }}
 
 {% endfor %}

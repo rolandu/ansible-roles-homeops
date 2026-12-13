@@ -51,6 +51,7 @@
     mode: "0600"
   notify: restart wireguard client
   no_log: true
+  diff: false
 
 - name: Enable and start WireGuard client
   ansible.builtin.systemd:

@@ -104,6 +104,6 @@ ip address show wg0
 
 ## Security note
 
-The generated client config contains the peer private key. The installed target
+The generated client config contains the peer private key and, by default, its server-generated preshared key. The server role is the key source of truth; this role installs the complete matching profile without generating or rotating secrets. Migrating an existing peer requires coordinating both ends and testing a fresh handshake and traffic. Protect QR exports as complete credentials too. The installed target
 file is root-owned with mode `0600`; protect the controller-side artifact path
 the same way.

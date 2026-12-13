@@ -64,3 +64,5 @@
   loop: "{{ wireguard_peer_public_key_results.results }}"
   loop_control:
     label: "{{ item.item.item.name }}"
+  no_log: true
+  diff: false

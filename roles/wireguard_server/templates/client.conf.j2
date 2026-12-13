@@ -11,6 +11,10 @@ DNS = {{ client_dns }}
 
 [Peer]
 PublicKey = {{ wireguard_client_config_server_public_key_file.content | b64decode | trim }}
+{% if item.item.preshared_key_enabled | default(true) %}
+{% set psk = wireguard_server_peer_preshared_key_files.results | selectattr('item.name', 'equalto', item.item.name) | first %}
+PresharedKey = {{ psk.content | b64decode | trim }}
+{% endif %}
 Endpoint = {{ wireguard_endpoint }}:{{ wireguard_port }}
 AllowedIPs = {{ item.item.client_allowed_ips }}
 {% set keepalive = item.item.persistent_keepalive | default(wireguard_persistent_keepalive) %}

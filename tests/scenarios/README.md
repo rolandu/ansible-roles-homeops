@@ -126,6 +126,15 @@ teardown leaves repository data intact. SSH is used only by the Ansible test
 harness; Borg transfers data between two paths inside the disposable
 container.
 
+## WireGuard server persistence
+
+```bash
+python3 -m unittest discover -s tests/wireguard -v
+tests/scenarios/wireguard_server/run.sh
+```
+
+The [role walkthrough](../../roles/wireguard_server/README.md#worked-verification-and-extension) covers the default-on/mixed-peer worked example, extension and failure investigation. This scenario uses a disposable SSH target with WireGuard service and forwarding disabled; it tests real generation/templates/exports without changing the controller VPN or claiming handshake coverage.
+
 ## Requirements
 
 The current user must be able to access Docker. If Docker was just installed or

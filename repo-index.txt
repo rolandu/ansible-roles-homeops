@@ -3,6 +3,7 @@ AGENTS.md: Repository-specific instructions for agents, including role conventio
 LICENSE: Project license text.
 README.md: Collection overview, role list, shared path conventions, linting, scenario tests, and repository index usage.
 galaxy.yml: Ansible Galaxy collection metadata, namespace, version, authorship, tags, dependencies, and repository links.
+plugins/modules/wireguard_peer_psks.py: Server-only atomic PSK generation, validation and persistent recovery markers; returns no keys.
 repo-index.txt: Generated path index with short descriptions for Git-visible repository files.
 roles/adguardhome_docker/README.md: Role documentation for running AdGuard Home with Docker Compose and persistent app/data paths.
 roles/adguardhome_docker/defaults/main.yml: Default variables for AdGuard Home Docker install paths, DNS settings, rewrites, Compose, and teardown behavior.
@@ -162,8 +163,10 @@ roles/wireguard_server/defaults/main.yml: Default WireGuard server interface, ad
 roles/wireguard_server/handlers/main.yml: Handlers for restarting WireGuard server interfaces after configuration changes.
 roles/wireguard_server/meta/main.yml: Role metadata for WireGuard server management.
 roles/wireguard_server/tasks/client_configs.yml: Tasks for rendering and exporting WireGuard client configuration files to controller artifacts.
+roles/wireguard_server/tasks/configure.yml: Ordered native WireGuard setup, preserved identities, PSKs and protected profile exports.
 roles/wireguard_server/tasks/main.yml: Installs WireGuard, manages server keys, writes interface config, configures peers, and controls the service.
 roles/wireguard_server/tasks/peer_keys.yml: Tasks for preserving or generating WireGuard peer private and public keys.
+roles/wireguard_server/tasks/preshared_keys.yml: Calls server PSK persistence and reads keys privately for both templates.
 roles/wireguard_server/templates/client.conf.j2: WireGuard client configuration template with peer keys, endpoint, DNS, and allowed IPs.
 roles/wireguard_server/templates/wg0.conf.j2: WireGuard server interface template with listener, keys, peers, and routing hooks.
 scripts/index-repo.sh: Bash indexer that lists Git-visible repo files and preserves descriptions after the path delimiter.
@@ -218,3 +221,7 @@ tests/scenarios/ssh_user_keys_install/verify.yml: Scenario verification playbook
 tests/scenarios/ssh_users/converge.yml: Scenario converge playbook for SSH users, groups, keys, sudo, and hardening behavior.
 tests/scenarios/ssh_users/run.sh: Docker-backed scenario runner for the SSH users role.
 tests/scenarios/ssh_users/verify.yml: Scenario verification playbook for SSH user accounts, key state, and hardening results.
+tests/scenarios/wireguard_server/converge.yml: Actual server role with default-on and opted-out peers; no VPN service or forwarding.
+tests/scenarios/wireguard_server/run.sh: Disposable role execution: mixed PSKs, idempotence, protected exports and lost-key recovery.
+tests/scenarios/wireguard_server/verify.yml: Private assertions for matching PSKs, unchanged identities and protected files.
+tests/wireguard/test_psks.py: Offline PSK persistence, interruption, corruption, check-mode and recovery regressions.

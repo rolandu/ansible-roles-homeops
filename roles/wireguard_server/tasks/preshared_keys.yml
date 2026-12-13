@@ -1,0 +1,19 @@
+---
+# Server module owns persistence; secret-suppressed slurps feed both templates.
+- name: Preserve or atomically generate peer PSKs on the server
+  rolandu.homeops.wireguard_peer_psks:
+    key_dir: "{{ wireguard_key_dir }}"
+    server_config: "{{ wireguard_config_dir }}/{{ wireguard_interface }}.conf"
+    client_dir: "{{ wireguard_client_config_dir }}"
+    peers: "{{ wireguard_peers }}"
+    generated_peer_keys: "{{ wireguard_generate_peer_keys_on_server }}"
+
+- name: Read enabled peer preshared keys
+  ansible.builtin.slurp:
+    src: "{{ wireguard_key_dir }}/peer_{{ item.name }}_preshared.key"
+  loop: "{{ wireguard_peers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.preshared_key_enabled | default(true)
+  register: wireguard_server_peer_preshared_key_files
+  no_log: true

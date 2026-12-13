@@ -20,6 +20,7 @@
   loop_control:
     label: "{{ item.name }}"
   no_log: true
+  diff: false
 
 - name: Generate client configuration files
   ansible.builtin.template:
@@ -32,6 +33,7 @@
   loop_control:
     label: "{{ item.item.name }}"
   no_log: true
+  diff: false
 
 - name: Stat client configuration files
   ansible.builtin.stat:
@@ -52,15 +54,11 @@
   when: wireguard_client_config_generate_qr | bool
 
 - name: Generate QR code text files
-  ansible.builtin.command:
-    argv:
-      - qrencode
-      - -t
-      - ansiutf8
-      - -r
-      - "{{ wireguard_client_config_dir }}/{{ item.name }}.conf"
-      - -o
-      - "{{ wireguard_client_config_dir }}/{{ item.name }}_qr.txt"
+  ansible.builtin.shell:
+    cmd: >-
+      umask 077 && qrencode -t ansiutf8
+      -r {{ (wireguard_client_config_dir ~ '/' ~ item.name ~ '.conf') | quote }}
+      -o {{ (wireguard_client_config_dir ~ '/' ~ item.name ~ '_qr.txt') | quote }}
   loop: "{{ wireguard_peers }}"
   loop_control:
     index_var: wireguard_peer_index
@@ -74,6 +72,8 @@
         wireguard_client_config_qr_file_stats.results[wireguard_peer_index].stat.mtime
       )
   changed_when: true
+  no_log: true
+  diff: false
 
 - name: Restrict QR code text file permissions
   ansible.builtin.file:
@@ -87,6 +87,56 @@
     label: "{{ item.name }}"
   when: wireguard_client_config_generate_qr | bool
 
+# Precreate exports privately: fetch cannot set controller file permissions.
+- name: Ensure private controller export directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ lookup('ansible.builtin.pipe', 'id -u') }}"
+    group: "{{ lookup('ansible.builtin.pipe', 'id -g') }}"
+    mode: '0700'
+  loop:
+    - "{{ artifacts_dir }}"
+    - "{{ wireguard_client_config_local_dir_base }}"
+    - "{{ wireguard_client_config_local_dir }}"
+  delegate_to: localhost
+  become: false
+  when: wireguard_client_config_fetch_to_controller | bool
+
+- name: Precreate private controller config exports
+  ansible.builtin.file:
+    path: "{{ wireguard_client_config_local_dir }}/{{ item.name }}.conf"
+    state: touch
+    modification_time: preserve
+    access_time: preserve
+    owner: "{{ lookup('ansible.builtin.pipe', 'id -u') }}"
+    group: "{{ lookup('ansible.builtin.pipe', 'id -g') }}"
+    mode: '0600'
+  loop: "{{ wireguard_peers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  delegate_to: localhost
+  become: false
+  when: wireguard_client_config_fetch_to_controller | bool
+
+- name: Precreate private controller QR exports
+  ansible.builtin.file:
+    path: "{{ wireguard_client_config_local_dir }}/{{ item.name }}_qr.txt"
+    state: touch
+    modification_time: preserve
+    access_time: preserve
+    owner: "{{ lookup('ansible.builtin.pipe', 'id -u') }}"
+    group: "{{ lookup('ansible.builtin.pipe', 'id -g') }}"
+    mode: '0600'
+  loop: "{{ wireguard_peers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  delegate_to: localhost
+  become: false
+  when:
+    - wireguard_client_config_fetch_to_controller | bool
+    - wireguard_client_config_generate_qr | bool
+
 - name: Fetch client config files to controller
   ansible.builtin.fetch:
     src: "{{ wireguard_client_config_dir }}/{{ item.name }}.conf"
@@ -97,6 +147,7 @@
     label: "{{ item.name }}"
   when: wireguard_client_config_fetch_to_controller | bool
   no_log: true
+  diff: false
 
 - name: Fetch QR code text files to controller
   ansible.builtin.fetch:
@@ -110,3 +161,4 @@
     - wireguard_client_config_fetch_to_controller | bool
     - wireguard_client_config_generate_qr | bool
   no_log: true
+  diff: false

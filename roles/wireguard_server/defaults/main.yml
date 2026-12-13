@@ -44,6 +44,7 @@ wireguard_peers: []
 # Example:
 # wireguard_peers:
 #   - name: phone
+#     preshared_key_enabled: true  # default; use false during staged migration
 #     addresses:
 #       - 10.100.0.2/32
 #     client_allowed_ips: "0.0.0.0/0"

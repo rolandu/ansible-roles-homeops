@@ -39,6 +39,9 @@ reproducible controller setup.
 - [wireguard_server](roles/wireguard_server/): installs and configures a native *WireGuard* server with preserved server and peer keys, generated client configs, and controller exports
 
 
+The WireGuard server role uses the collection-local `wireguard_peer_psks` module
+for protected server-side PSK persistence; see the [role walkthrough](roles/wireguard_server/README.md#preshared-keys-migration-and-recovery).
+
 ## Global config
 
 Configurations that are used across multiple roles:

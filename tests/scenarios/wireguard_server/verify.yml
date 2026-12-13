@@ -1,0 +1,61 @@
+---
+- name: Verify secret agreement without emitting credentials
+  hosts: wireguard_server_targets
+  become: true
+  tasks:
+    - name: Verify matching PSKs permissions and unchanged identities privately
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          python3 - <<'PY'
+          import hashlib, json, os, stat
+          from pathlib import Path
+          root = Path('/etc/wireguard')
+          keys = root / 'keys'
+          profiles = Path('/opt/wireguard-clients')
+          server = (root / 'wg0.conf').read_text()
+          enabled = {{ test_laptop_psk | default(false) | bool | ternary('True', 'False') }}
+          def fields(text):
+              return dict(line.split(' = ', 1) for line in text.splitlines() if ' = ' in line)
+          expected = []
+          for name, uses_psk in [('phone', True), ('laptop', enabled)]:
+              client = fields((profiles / (name + '.conf')).read_text())
+              key = keys / ('peer_' + name + '_preshared.key')
+              if uses_psk:
+                  assert client['PresharedKey'] == key.read_text().strip()
+                  expected.append(client['PresharedKey'])
+              else:
+                  assert 'PresharedKey' not in client and not key.exists()
+          assert len(expected) == len(set(expected))
+          assert [line.split(' = ', 1)[1] for line in server.splitlines() if line.startswith('PresharedKey = ')] == expected
+          for directory in (root, keys, profiles):
+              assert stat.S_IMODE(directory.stat().st_mode) == 0o700 and directory.stat().st_uid == 0
+          for file in [root / 'wg0.conf', *keys.glob('*private.key'), *keys.glob('*preshared.key'), *keys.glob('*.managed'), *profiles.iterdir()]:
+              assert stat.S_IMODE(file.stat().st_mode) == 0o600 and file.stat().st_uid == 0
+          current = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in keys.iterdir() if p.suffix == '.key'}
+          snapshot = root / 'scenario-snapshot.json'
+          if snapshot.exists():
+              previous = json.loads(snapshot.read_text())
+              assert all(current[name] == value for name, value in previous.items())
+          else:
+              snapshot.write_text(json.dumps(current))
+              snapshot.chmod(0o600)
+          PY
+      changed_when: false
+      no_log: true
+
+    - name: Check controller export permissions
+      ansible.builtin.shell:
+        cmd: |
+          python3 - <<'PY'
+          import os, stat
+          from pathlib import Path
+          root = Path(os.environ['HOMEOPS_TEST_ARTIFACTS_DIR']) / 'wireguard-clients/scenario'
+          assert stat.S_IMODE(root.stat().st_mode) == 0o700
+          for path in root.iterdir():
+              assert stat.S_IMODE(path.stat().st_mode) == 0o600
+              assert path.stat().st_uid == os.getuid()
+          PY
+      delegate_to: localhost
+      become: false
+      changed_when: false
