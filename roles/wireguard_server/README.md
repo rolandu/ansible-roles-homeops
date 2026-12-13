@@ -308,10 +308,17 @@ Check mode validates inputs and existing PSK state without generating secrets, r
 Run from the collection checkout (no production inventory or credentials):
 
 ```bash
-python3 -m unittest discover -s tests/wireguard -v
-ansible-lint roles/wireguard_server roles/wireguard_client
+python3 -B -m unittest discover -s tests/wireguard -v
 tests/scenarios/wireguard_server/run.sh
+ANSIBLE_HOME="$PWD/.ansible-tmp/home" \
+ANSIBLE_LOCAL_TEMP="$PWD/.ansible-tmp/local" \
+ANSIBLE_COLLECTIONS_PATH="$PWD/.ansible-tmp/scenarios/wireguard_server/collections:/usr/share/ansible/collections" \
+ANSIBLE_COLLECTIONS_PATHS="$PWD/.ansible-tmp/scenarios/wireguard_server/collections:/usr/share/ansible/collections" \
+XDG_CACHE_HOME="$PWD/.ansible-tmp/cache" \
+ansible-lint --offline -x 'var-naming[no-role-prefix],name[casing]' roles/wireguard_server roles/wireguard_client
 ```
+
+The scenario creates an ignored collection namespace for this checkout, which the subsequent lint command reuses. Install the collection dependencies from `galaxy.yml` if your Ansible installation does not already provide them. The lint exclusions preserve the existing shared variable names and lowercase handler labels.
 
 The disposable Docker scenario uses the actual role with service/forwarding management disabled: its first peer omits the flag and gets a PSK; its second explicitly opts out and later migrates. It checks matching profiles privately, protected server/controller files, unchanged identity/PSK fingerprints, `changed=0` on repeat, rebuilding exports, and lost-key refusal/recovery. It never brings up a VPN on the controller. Real handshakes/routing require an isolated integration lab.
 
