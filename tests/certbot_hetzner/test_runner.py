@@ -95,7 +95,7 @@ if name == 'mkdir':
     def run_runner(self, **overrides):
         self.runner.write_text(TEMPLATE.render(**self.values))
         environment = os.environ.copy()
-        for name in ("DRYRUN", "RECONFIGURE", "CERTNAME", "TEST_FAIL_CERTNAME"):
+        for name in ("DRYRUN", "RECONFIGURE", "FORCE_RENEW", "CERTNAME", "TEST_FAIL_CERTNAME"):
             environment.pop(name, None)
         environment.update({
             "TEST_CERTBOT_RECORDS": str(self.records),
@@ -110,13 +110,16 @@ if name == 'mkdir':
     def calls(self):
         return [json.loads(line) for line in self.records.read_text().splitlines()] if self.records.exists() else []
 
-    def expected_argv(self, lineage=LINEAGE, *, reconfigure=False, dryrun=False, hook=""):
+    def expected_argv(self, lineage=LINEAGE, *, reconfigure=False, dryrun=False, force=False, hook=""):
+        mode_args = ["--no-reuse-key"] if reconfigure else ["--keep-until-expiring"]
+        if force:
+            mode_args = ["--force-renewal", "--no-reuse-key"]
         args = [
             "reconfigure" if reconfigure else "certonly",
             "--config-dir", self.values["certbot_config_dir"],
             "--work-dir", self.values["certbot_work_dir"],
             "--logs-dir", self.values["certbot_logs_dir"],
-            "--no-reuse-key" if reconfigure else "--keep-until-expiring",
+            *mode_args,
             "--manual", "--preferred-challenges", "dns",
             "--manual-auth-hook", self.values["certbot_auth_hook_path"] + " auth",
             "--manual-cleanup-hook", self.values["certbot_auth_hook_path"] + " cleanup",
@@ -194,21 +197,21 @@ if name == 'mkdir':
         self.assertEqual([call["argv"] for call in self.calls()], [self.expected_argv(item, reconfigure=True) for item in lineages])
 
     def test_selector_limits_each_mode_to_one_configured_lineage(self):
-        """C07: Normal, dry-run and reconfigure select only the exact configured name (3 instances)."""
+        """C07: All four modes select only the exact configured name (4 instances)."""
         item = {**LINEAGE, "certname": "second.example.com"}
         self.values["certbot_lineages"] = [dict(LINEAGE), item]
-        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}):
+        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}, {"FORCE_RENEW": "1"}):
             with self.subTest(mode=mode):
                 self.records.unlink(missing_ok=True)
                 result = self.run_runner(CERTNAME=item["certname"], **mode)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual([call["argv"] for call in self.calls()], [self.expected_argv(
-                    item, dryrun="DRYRUN" in mode, reconfigure="RECONFIGURE" in mode,
+                    item, dryrun="DRYRUN" in mode, reconfigure="RECONFIGURE" in mode, force="FORCE_RENEW" in mode,
                 )])
 
     def test_unknown_selector_fails_before_state_or_certbot(self):
-        """C08: Unknown CERTNAME fails before mkdir/ownership or Certbot (3 instances)."""
-        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}):
+        """C08: Unknown CERTNAME fails before mkdir/ownership or Certbot (4 instances)."""
+        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}, {"FORCE_RENEW": "1"}):
             with self.subTest(mode=mode):
                 result = self.run_runner(CERTNAME="unknown.example.com", **mode)
                 self.assertNotEqual(result.returncode, 0)
@@ -218,30 +221,42 @@ if name == 'mkdir':
                 self.assertEqual(self.calls(), [])
 
     def test_conflicting_modes_fail_before_state_or_certbot(self):
-        """C09: DRYRUN=1 plus RECONFIGURE=1 fails without touching state."""
-        result = self.run_runner(DRYRUN="1", RECONFIGURE="1")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("cannot be combined", result.stderr)
-        self.assertFalse(self.state_calls.exists())
-        self.assertEqual(self.calls(), [])
+        """C09: Enabled operator modes conflict before touching state (4 instances)."""
+        for mode in (
+            {"DRYRUN": "1", "RECONFIGURE": "1"},
+            {"FORCE_RENEW": "1", "DRYRUN": "1"},
+            {"FORCE_RENEW": "1", "RECONFIGURE": "1"},
+            {"FORCE_RENEW": "1", "DRYRUN": "1", "RECONFIGURE": "1"},
+        ):
+            with self.subTest(mode=mode):
+                result = self.run_runner(**mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("cannot be combined", result.stderr)
+                self.assertFalse(self.state_calls.exists())
+                self.assertFalse((self.root / "state").exists())
+                self.assertEqual(self.calls(), [])
 
     def test_invalid_mode_values_fail_before_state_or_certbot(self):
-        """C10: Nonboolean/empty operator controls fail before state operations (4 instances)."""
-        for mode in ({"DRYRUN": "yes"}, {"RECONFIGURE": "2"}, {"DRYRUN": ""}, {"RECONFIGURE": ""}):
+        """C10: Nonboolean/empty operator controls fail before state operations (7 instances)."""
+        for mode in (
+            {"DRYRUN": "yes"}, {"RECONFIGURE": "2"}, {"DRYRUN": ""}, {"RECONFIGURE": ""},
+            {"FORCE_RENEW": "yes"}, {"FORCE_RENEW": "2"}, {"FORCE_RENEW": ""},
+        ):
             with self.subTest(mode=mode):
                 result = self.run_runner(**mode)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("must be 0 or 1", result.stderr)
                 self.assertFalse(self.state_calls.exists())
+                self.assertFalse((self.root / "state").exists())
                 self.assertEqual(self.calls(), [])
 
     def test_failure_stops_later_lineages_and_preserves_existing_certificate(self):
-        """C11: A failed first invocation stops iteration and leaves fixture bytes unchanged (3 modes)."""
+        """C11: A failed first invocation stops iteration and leaves fixture bytes unchanged (4 modes)."""
         certificate = Path(self.values["certbot_config_dir"]) / "live/example.com/cert.pem"
         certificate.parent.mkdir(parents=True)
         certificate.write_text("dummy-existing-certificate\n")
         self.values["certbot_lineages"] = [dict(LINEAGE), {**LINEAGE, "certname": "second.example.com"}]
-        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}):
+        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}, {"FORCE_RENEW": "1"}):
             with self.subTest(mode=mode):
                 self.records.unlink(missing_ok=True)
                 result = self.run_runner(TEST_FAIL_CERTNAME=LINEAGE["certname"], **mode)
@@ -249,33 +264,65 @@ if name == 'mkdir':
                 self.assertEqual(len(self.calls()), 1)
                 self.assertEqual(certificate.read_text(), "dummy-existing-certificate\n")
 
-    def test_no_mode_forces_issuance_or_runs_deploy_hooks_during_testing(self):
-        """C12: Three modes never add force-renewal or run-deploy-hooks; reconfigure has no -d/dry-run/keep."""
-        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}):
+    def test_only_explicit_force_mode_forces_issuance(self):
+        """C12: Only force mode adds force-renewal; no mode adds run-deploy-hooks (4 instances)."""
+        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}, {"FORCE_RENEW": "1"}):
             with self.subTest(mode=mode):
                 self.records.unlink(missing_ok=True)
                 result = self.run_runner(**mode)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 args = self.calls()[0]["argv"]
-                self.assertNotIn("--force-renewal", args)
+                self.assertEqual("--force-renewal" in args, "FORCE_RENEW" in mode)
                 self.assertNotIn("--run-deploy-hooks", args)
+                if "FORCE_RENEW" in mode:
+                    self.assertIn("--no-reuse-key", args)
+                    self.assertNotIn("--keep-until-expiring", args)
+                    self.assertNotIn("--dry-run", args)
                 if "RECONFIGURE" in mode:
                     for flag in ("-d", "--dry-run", "--keep-until-expiring"):
                         self.assertNotIn(flag, args)
 
     def test_optional_deploy_hook_is_one_native_argument_in_each_mode(self):
-        """C13: Empty/trusted hooks are omitted/passed literally in three modes (6 instances)."""
+        """C13: Empty/trusted hooks are omitted/passed literally in all four modes (8 instances)."""
         for hook in ("", "systemctl reload example.service # dummy-'-$()"):
             self.values["certbot_deploy_hook"] = hook
-            for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}):
+            for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}, {"FORCE_RENEW": "1"}):
                 with self.subTest(hook=hook, mode=mode):
                     self.records.unlink(missing_ok=True)
                     result = self.run_runner(**mode)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(self.calls()[0]["argv"], self.expected_argv(
-                        hook=hook, dryrun="DRYRUN" in mode, reconfigure="RECONFIGURE" in mode,
+                        hook=hook, dryrun="DRYRUN" in mode, reconfigure="RECONFIGURE" in mode, force="FORCE_RENEW" in mode,
                     ))
                     self.assertNotIn("--run-deploy-hooks", self.calls()[0]["argv"])
+
+    def test_forced_renewal_uses_exact_argv_and_dummy_dns_environment(self):
+        """C22: Forced certonly adds force/no-reuse and retains literal profile/hooks/dirs/env (3 instances)."""
+        for profile in ({}, {"key_type": "rsa"}, {"key_type": "ecdsa", "elliptic_curve": "secp384r1"}):
+            with self.subTest(profile=profile):
+                self.records.unlink(missing_ok=True)
+                item = {**LINEAGE, **profile}
+                self.values["certbot_lineages"] = [item]
+                result = self.run_runner(FORCE_RENEW="1")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                call = self.calls()[0]
+                self.assertEqual(call["argv"], self.expected_argv(item, force=True))
+                self.assertEqual(call["env"], {
+                    "HCLOUD_ZONE": "example.com", "HCLOUD_TOKEN": self.values["hcloud_token"],
+                    "HCLOUD_TTL": "60", "GRACE_SECONDS": "60",
+                })
+                self.assertNotIn(self.values["hcloud_token"], result.stdout + result.stderr)
+
+    def test_explicitly_disabled_force_keeps_existing_modes_unchanged(self):
+        """C23: FORCE_RENEW=0 preserves normal, dry-run and reconfigure argv (3 instances)."""
+        for mode in ({}, {"DRYRUN": "1"}, {"RECONFIGURE": "1"}):
+            with self.subTest(mode=mode):
+                self.records.unlink(missing_ok=True)
+                result = self.run_runner(FORCE_RENEW="0", **mode)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.calls()[0]["argv"], self.expected_argv(
+                    dryrun="DRYRUN" in mode, reconfigure="RECONFIGURE" in mode,
+                ))
 
 
 class RoleContractTests(unittest.TestCase):
@@ -385,6 +432,8 @@ class RoleContractTests(unittest.TestCase):
         self.assertIn("{{ certbot_cron_schedule }} root {{ certbot_runner_script_path }}", cron["content"])
         self.assertNotIn("RECONFIGURE", cron["content"])
         self.assertNotIn("DRYRUN", cron["content"])
+        self.assertNotIn("FORCE_RENEW", cron["content"])
+        self.assertNotIn("--force-renewal", cron["content"])
         for entry in TASKS:
             for module in ("ansible.builtin.command", "ansible.builtin.shell"):
                 self.assertNotIn("certbot ", str(entry.get(module, "")))

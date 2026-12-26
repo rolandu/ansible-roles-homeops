@@ -22,6 +22,7 @@ export CERTBOT_LINEAGE_COUNT={{ certbot_lineages | length }}
 # export DEBUG=1   # optional
 # export DRYRUN=1  # optional - certbot dryrun, no certs issued
 # export RECONFIGURE=1  # optional - staging-test and save existing renewal settings
+# export FORCE_RENEW=1  # optional - one-time production renewal even when not due
 # export CERTNAME=example.com  # optional - select one configured lineage
 
 # log_run_start:
@@ -32,6 +33,7 @@ log_run_start() {
   echo "=== certbot run started at ${ts} ==="
   [[ "${DRYRUN:-0}" == "1" ]] && echo "=== dry-run mode enabled ==="
   [[ "${RECONFIGURE:-0}" == "1" ]] && echo "=== reconfigure mode enabled ==="
+  [[ "${FORCE_RENEW:-0}" == "1" ]] && echo "=== forced production renewal enabled ==="
   echo
 }
 
@@ -61,8 +63,13 @@ ensure_tree_permissions() {
 # Validate required env/settings and prepare certbot directories before issuance.
 validate_runtime_settings() {
   if [[ "${DRYRUN-0}" != "0" && "${DRYRUN-0}" != "1" ]] ||
-     [[ "${RECONFIGURE-0}" != "0" && "${RECONFIGURE-0}" != "1" ]]; then
-    echo "ERROR: DRYRUN and RECONFIGURE must be 0 or 1" >&2
+     [[ "${RECONFIGURE-0}" != "0" && "${RECONFIGURE-0}" != "1" ]] ||
+     [[ "${FORCE_RENEW-0}" != "0" && "${FORCE_RENEW-0}" != "1" ]]; then
+    echo "ERROR: DRYRUN, RECONFIGURE and FORCE_RENEW must be 0 or 1" >&2
+    exit 1
+  fi
+  if [[ "${FORCE_RENEW:-0}" == "1" && ( "${DRYRUN:-0}" == "1" || "${RECONFIGURE:-0}" == "1" ) ]]; then
+    echo "ERROR: FORCE_RENEW=1 cannot be combined with DRYRUN=1 or RECONFIGURE=1" >&2
     exit 1
   fi
   if [[ "${DRYRUN:-0}" == "1" && "${RECONFIGURE:-0}" == "1" ]]; then
@@ -151,6 +158,8 @@ makecert() {
     operation=reconfigure
     mode_args=(--no-reuse-key)
     domains=()
+  elif [[ "${FORCE_RENEW:-0}" == "1" ]]; then
+    mode_args=(--force-renewal --no-reuse-key)
   fi
 
   local maybe_dry=()
