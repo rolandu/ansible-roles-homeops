@@ -54,6 +54,9 @@ The generated runner script also validates required runtime settings before call
 Each lineage receives its own safely quoted `--key-type` and `--elliptic-curve` arguments. Existing renewal settings are not rewritten during role convergence. For an existing lineage, use the explicit reconfigure operation below to test and persist a new profile before returning to the ordinary schedule. Reconfiguration also clears a retained `reuse_key` policy with `--no-reuse-key`, allowing the next renewal to generate a key matching the saved profile.
 
 The role upgrades `hcloud` when the version found in `PATH` differs from `hcloud_version`, and installs the managed binary under `{{ app_root_dir }}/bin`.
+
+In Ansible check mode, the read-only `hcloud version` probe still runs. A matching version skips the upgrade tasks. A missing or outdated version previews the download, but extraction and executable-permission tasks are skipped because check mode does not create their archive or binary inputs. This preview does not validate archive extraction or an actual upgrade; those require a normal role run.
+
 The role also removes legacy script names it used to manage; that cleanup task is tagged `cleanup`.
 
 ## Manual Commands

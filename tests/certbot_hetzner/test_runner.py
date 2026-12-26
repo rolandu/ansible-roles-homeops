@@ -279,6 +279,58 @@ if name == 'mkdir':
 
 
 class RoleContractTests(unittest.TestCase):
+    def test_hcloud_version_probe_runs_read_only_in_check_mode(self):
+        """C19: Real probe shell reads stub matching/outdated/missing tools without mutations (3 instances)."""
+        probe = task("Check installed hcloud version from PATH")
+        self.assertIs(probe["check_mode"], False)
+        self.assertIs(probe["changed_when"], False)
+        self.assertIs(probe["failed_when"], False)
+        version_template = ENVIRONMENT.from_string(
+            task("Record installed hcloud version")["ansible.builtin.set_fact"]["hcloud_installed_version"]
+        )
+        for version in ("1.61.0", "1.60.0", None):
+            with self.subTest(version=version), tempfile.TemporaryDirectory(prefix="hcloud-probe-") as temporary:
+                directory = Path(temporary)
+                if version is not None:
+                    binary = directory / "hcloud"
+                    binary.write_text(
+                        "#!/bin/sh\n"
+                        'test "$#" -eq 1 && test "$1" = version || exit 2\n'
+                        f"printf '%s\\n' {shlex.quote('hcloud ' + version + ' (dummy build)')}\n"
+                    )
+                    binary.chmod(0o750)
+                before = {path.name: path.read_bytes() for path in directory.iterdir()}
+                result = subprocess.run(
+                    [probe["args"]["executable"], "-c", probe["ansible.builtin.shell"]],
+                    env={"PATH": str(directory)}, text=True, capture_output=True, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(version_template.render(hcloud_version_cmd={"stdout": result.stdout}), version or "")
+                self.assertEqual({path.name: path.read_bytes() for path in directory.iterdir()}, before)
+
+    def test_hcloud_check_mode_skips_tasks_that_require_new_artifacts(self):
+        """C20: Matching/missing/outdated versions keep download prediction but skip unpack/chmod (3 instances)."""
+        for installed in ("1.61.0", "", "1.60.0"):
+            with self.subTest(installed=installed):
+                values = {"hcloud_installed_version": installed, "hcloud_version": "1.61.0", "ansible_check_mode": True}
+                download = task("Download hcloud CLI tarball")
+                self.assertEqual(ENVIRONMENT.compile_expression(download["when"])(**values), installed != "1.61.0")
+                for name in ("Unpack hcloud binary", "Ensure hcloud binary is executable"):
+                    entry = task(name)
+                    self.assertFalse(all(ENVIRONMENT.compile_expression(condition)(**values) for condition in entry["when"]))
+                    self.assertNotIn("check_mode", entry)
+                    self.assertNotIn("ignore_errors", entry)
+                    self.assertNotIn("failed_when", entry)
+
+    def test_hcloud_normal_mode_preserves_install_and_upgrade_conditions(self):
+        """C21: Normal runs still unpack/chmod missing or outdated tools and skip matching versions (3 instances)."""
+        for installed in ("1.61.0", "", "1.60.0"):
+            with self.subTest(installed=installed):
+                values = {"hcloud_installed_version": installed, "hcloud_version": "1.61.0", "ansible_check_mode": False}
+                for name in ("Unpack hcloud binary", "Ensure hcloud binary is executable"):
+                    enabled = all(ENVIRONMENT.compile_expression(condition)(**values) for condition in task(name)["when"])
+                    self.assertEqual(enabled, installed != "1.61.0")
+
     def test_valid_lineage_profiles_pass_entry_assertions(self):
         """C14: Omitted, RSA, ECDSA-default, P256 and P384 profiles validate (5 instances)."""
         for profile in ({}, {"key_type": "rsa"}, {"key_type": "ecdsa"},

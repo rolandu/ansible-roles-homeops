@@ -101,6 +101,7 @@
   environment:
     PATH: "{{ app_root_dir }}/bin:{{ ansible_env.PATH | default('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin') }}"
   register: hcloud_version_cmd
+  check_mode: false
   changed_when: false
   failed_when: false
 
@@ -122,7 +123,10 @@
     dest: "{{ app_root_dir }}/bin"
     remote_src: true
     extra_opts: ["hcloud"]
-  when: hcloud_installed_version != hcloud_version
+  # A check-mode download does not create the archive needed by unarchive.
+  when:
+    - hcloud_installed_version != hcloud_version
+    - not ansible_check_mode
 
 - name: Ensure hcloud binary is executable
   ansible.builtin.file:
@@ -131,7 +135,10 @@
     owner: root
     group: root
     state: file
-  when: hcloud_installed_version != hcloud_version
+  # The managed binary is only created by a real unpack operation.
+  when:
+    - hcloud_installed_version != hcloud_version
+    - not ansible_check_mode
 
 - name: Record managed hcloud binary path
   ansible.builtin.set_fact:
