@@ -27,19 +27,36 @@
       - hcloud_zone | length > 0
       - hcloud_token | length > 0
       - certbot_email | length > 0
+      - certbot_lineages is sequence and certbot_lineages is not string and certbot_lineages is not mapping
       - certbot_lineages | length > 0
     fail_msg: >-
       certbot_hetzner is missing required settings. Ensure hcloud_zone,
       hcloud_token, certbot_email, certbot_lineages, and path/group settings are set.
 
+- name: Validate optional deploy hook
+  ansible.builtin.assert:
+    that:
+      - certbot_deploy_hook is string
+    fail_msg: certbot_deploy_hook must be a string containing a trusted command or an empty string.
+  no_log: true
+
 - name: Validate certbot lineages entries
   ansible.builtin.assert:
     that:
+      - item is mapping
       - item.domain is defined
       - item.certname is defined
+      - item.domain is string
+      - item.certname is string
       - item.domain | string | length > 0
       - item.certname | string | length > 0
-    fail_msg: "Each certbot_lineages item needs non-empty domain and certname: {{ item }}"
+      - item.key_type is not defined or (item.key_type is string and item.key_type in ['rsa', 'ecdsa'])
+      - item.elliptic_curve is not defined or (item.elliptic_curve is string and item.elliptic_curve in ['secp256r1', 'secp384r1'])
+      - item.elliptic_curve is not defined or item.key_type | default('') == 'ecdsa'
+    fail_msg: >-
+      Each certbot_lineages item needs non-empty string domain and certname.
+      Optional key_type must be rsa or ecdsa; elliptic_curve must be secp256r1
+      or secp384r1 and requires explicit key_type ecdsa.
   loop: "{{ certbot_lineages }}"
   loop_control:
     label: "{{ item.domain if (item.domain is defined) else '<missing-domain>' }}"
@@ -182,6 +199,8 @@
     owner: root
     group: root
     mode: '0750'
+  no_log: true
+  diff: false
 
 # Cleanup legacy script names that might have been used in older versions of the role
 # Will only run if "--tags cleanup" is specified, and will not remove current script paths

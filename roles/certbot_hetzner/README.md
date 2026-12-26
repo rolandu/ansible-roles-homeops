@@ -4,6 +4,8 @@ Install Certbot with a Hetzner DNS-01 helper, deploy the hcloud CLI, and set up 
 
 The role installs required tools, deploys scripts under `/opt/certbot-scripts` by default, stores certbot state/certificates under `/srv/certificates` by default, and registers a cron entry for periodic renewals.
 
+Routine role convergence installs and renders configuration; it does not invoke Certbot, issue certificates, or contact ACME. Certificate operations happen only when the runner is called manually or by cron.
+
 **This is an administrative role and it assumes privileged execution (`become: true`) works on the target host.**
 
 ## Defaults and Validation
@@ -11,9 +13,12 @@ The role installs required tools, deploys scripts under `/opt/certbot-scripts` b
 All role defaults are defined in `defaults/main.yml`.
 
 The role fails fast when required settings are missing or invalid:
+
 - required: `hcloud_zone`, `hcloud_token`, `certbot_email`, `certbot_lineages`
 - required path/group settings are validated for non-empty absolute paths and valid modes
-- each lineage item must include non-empty `domain` and `certname`
+- each lineage item must include non-empty string `domain` and `certname`
+- optional lineage `key_type` must be `rsa` or `ecdsa`; `elliptic_curve` must be `secp256r1` or `secp384r1` and requires explicit `key_type: ecdsa`
+- `certbot_deploy_hook` must be a string
 
 The generated runner script also validates required runtime settings before calling certbot.
 
@@ -43,7 +48,10 @@ The generated runner script also validates required runtime settings before call
 - `grace_seconds` (int, default: `hcloud_ttl`): extra wait after TXT propagation to allow caches to expire.
 
 - `certbot_email` (string, required): email for Certbot registration.
-- `certbot_lineages` (list[dict], required): domains to issue/renew. Each item needs `domain` and `certname`.
+- `certbot_deploy_hook` (string, default: empty): optional trusted command passed as one native `--deploy-hook` argument. Certbot runs it after successful production issuance or renewal, using its native `RENEWED_LINEAGE` and `RENEWED_DOMAINS` environment. It executes with the runner's privileges, normally root; supply only trusted commands. The role makes no service assumptions, and the operator verifies that the command activates the new certificate successfully.
+- `certbot_lineages` (list[dict], required): domains to issue/renew. Each item needs `domain` and `certname`, with optional `key_type` and `elliptic_curve` as above. Omitting both adds no key arguments and preserves the previous runner argv. Setting only `key_type: ecdsa` leaves the curve to Certbot's policy. RSA key size remains under Certbot's native policy.
+
+Each lineage receives its own safely quoted `--key-type` and `--elliptic-curve` arguments. Existing renewal settings are not rewritten during role convergence. For an existing lineage, use the explicit reconfigure operation below to test and persist a new profile before returning to the ordinary schedule. Reconfiguration also clears a retained `reuse_key` policy with `--no-reuse-key`, allowing the next renewal to generate a key matching the saved profile.
 
 The role upgrades `hcloud` when the version found in `PATH` differs from `hcloud_version`, and installs the managed binary under `{{ app_root_dir }}/bin`.
 The role also removes legacy script names it used to manage; that cleanup task is tagged `cleanup`.
@@ -51,6 +59,7 @@ The role also removes legacy script names it used to manage; that cleanup task i
 ## Manual Commands
 
 Commands below reference current role defaults:
+
 - runner: `/opt/certbot-scripts/certbot-hetzner-run.sh`
 - DNS hook: `/opt/certbot-scripts/certbot-dns-hook-hetzner.sh`
 - certbot config/work/log dirs: `/srv/certificates`, `/srv/certificates/work`, `/srv/certificates/logs`
@@ -61,14 +70,27 @@ Dry run via runner (recommended):
 sudo DRYRUN=1 /opt/certbot-scripts/certbot-hetzner-run.sh
 ```
 
-Note: `DRYRUN=1` still exercises the renewal path. Certbot may report
-`Certificate not due for renewal, but simulating renewal for dry run`, which is expected.
+`DRYRUN=1` still exercises the renewal path. Certbot may report `Certificate not due for renewal, but simulating renewal for dry run`, which is expected. It contacts ACME staging and DNS; it does not save a production certificate or persist a changed renewal profile.
 
 Real run via runner:
 
 ```bash
 sudo /opt/certbot-scripts/certbot-hetzner-run.sh
 ```
+
+The ordinary runner and cron retain `--keep-until-expiring` and never add `--force-renewal`. For unchanged domains and key type, existing certificates renew when due. Certbot's native behavior can renew immediately when an explicit `key_type` differs from the active certificate's key type; plan RSA/ECDSA migrations separately from a same-type curve change.
+
+After rendering a changed profile, staging-test and persist it for one existing lineage:
+
+```bash
+sudo RECONFIGURE=1 CERTNAME=wildcard.example.com /opt/certbot-scripts/certbot-hetzner-run.sh
+```
+
+`RECONFIGURE=1` requires Certbot 2.3 or newer (the invocation is checked against the Certbot 2.9 source). It calls `certbot reconfigure` with the configured certificate name, key profile, config/work/log directories, DNS hooks and DNS environment. Certbot contacts staging and DNS, and writes the new renewal settings only after its test succeeds; it does not deploy the temporary staging certificate or replace the active production certificate. The runner supplies `--no-reuse-key` and omits domains, `--keep-until-expiring`, `--dry-run`, and forced renewal flags in this mode. Reconfigure uses the existing lineage's certificate domains, so it cannot change the certificate's domain set.
+
+`CERTNAME` optionally selects an exact configured `certname` in normal, dry-run, or reconfigure mode. Omit it to process all configured lineages sequentially; the first failure stops the run, and earlier successes remain applied. An unknown selector or combined `DRYRUN=1 RECONFIGURE=1` fails before certificate state is touched or Certbot is called. `DRYRUN` and `RECONFIGURE` accept only `0` or `1` when set. Reconfigure must target an existing lineage; Certbot reports a missing lineage as an error.
+
+The optional deploy hook is passed in every mode so successful reconfiguration can save it for future renewal. The runner never supplies `--run-deploy-hooks`, so Certbot's normal dry-run and reconfigure behavior does not execute deployment hooks. Verify activation on a real successful production issuance and check the served certificate separately.
 
 Inspect current certificate and renewal status:
 
@@ -79,9 +101,9 @@ sudo certbot certificates \
   --logs-dir /srv/certificates/logs
 ```
 
-Running `certbot renew` directly is not equivalent to the role-managed runner. The Hetzner DNS hook
-depends on environment variables such as `HCLOUD_ZONE`, `HCLOUD_TOKEN`, `HCLOUD_TTL`, and
-`GRACE_SECONDS`, which the runner exports before invoking certbot.
+Running `certbot renew` directly is not equivalent to the role-managed runner. The Hetzner DNS hook depends on environment variables such as `HCLOUD_ZONE`, `HCLOUD_TOKEN`, `HCLOUD_TTL`, and `GRACE_SECONDS`, which the runner exports before invoking certbot.
+
+Compatibility references: [Certbot 2.9 reconfigure implementation](https://github.com/certbot/certbot/blob/v2.9.0/certbot/certbot/_internal/main.py#L1564-L1661), [renewal configuration guide](https://github.com/certbot/certbot/blob/v2.9.0/certbot/docs/using.rst#modifying-the-renewal-configuration-of-existing-certificates), and [`--no-reuse-key` parser semantics](https://github.com/certbot/certbot/blob/v2.9.0/certbot/certbot/_internal/cli/__init__.py#L218-L224). Offline regression instructions and runtime limits are in [the focused test README](../../tests/certbot_hetzner/README.md).
 
 ## Example
 
@@ -96,5 +118,8 @@ depends on environment variables such as `HCLOUD_ZONE`, `HCLOUD_TOKEN`, `HCLOUD_
         certbot_email: admin@example.com
         certbot_lineages:
           - { domain: "example.com", certname: "example.com" }
-          - { domain: "*.example.com", certname: "wildcard.example.com" }
+          - domain: "*.example.com"
+            certname: "wildcard.example.com"
+            key_type: ecdsa
+            elliptic_curve: secp384r1
 ```

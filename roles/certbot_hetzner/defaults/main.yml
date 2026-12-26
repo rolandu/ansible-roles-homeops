@@ -31,4 +31,9 @@ hcloud_ttl: 60
 grace_seconds: "{{ hcloud_ttl }}"
 
 certbot_email: ""
+# Optional trusted command; Certbot runs it after successful production issuance.
+certbot_deploy_hook: ""
+# Each item requires domain and certname. Optional key_type: rsa or ecdsa;
+# elliptic_curve: secp256r1 or secp384r1 requires explicit key_type: ecdsa.
+# Omitted key settings leave Certbot's existing defaults/renewal policy intact.
 certbot_lineages: []

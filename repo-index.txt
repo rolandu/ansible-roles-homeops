@@ -170,6 +170,8 @@ roles/wireguard_server/tasks/preshared_keys.yml: Calls server PSK persistence an
 roles/wireguard_server/templates/client.conf.j2: WireGuard client configuration template with peer keys, endpoint, DNS, and allowed IPs.
 roles/wireguard_server/templates/wg0.conf.j2: WireGuard server interface template with listener, keys, peers, and routing hooks.
 scripts/index-repo.sh: Bash indexer that lists Git-visible repo files and preserves descriptions after the path delimiter.
+tests/certbot_hetzner/README.md: Focused offline Certbot runner test commands, case coverage, failure investigation and runtime limits.
+tests/certbot_hetzner/test_runner.py: Offline lineage validation and temporary stub tests for renewal, profiles, reconfigure, selection and deploy hooks.
 tests/docker-installer.sh: Helper script for installing or preparing Docker support for local scenario tests.
 tests/lint-report.txt: Generated ansible-lint backlog report for the current role lint state.
 tests/lint-roles.sh: Helper script that runs ansible-lint role by role and can refresh a repo-local lint report.

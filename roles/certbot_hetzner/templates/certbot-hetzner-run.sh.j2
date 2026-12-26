@@ -21,6 +21,8 @@ export CERTBOT_LINEAGE_COUNT={{ certbot_lineages | length }}
 
 # export DEBUG=1   # optional
 # export DRYRUN=1  # optional - certbot dryrun, no certs issued
+# export RECONFIGURE=1  # optional - staging-test and save existing renewal settings
+# export CERTNAME=example.com  # optional - select one configured lineage
 
 # log_run_start:
 # Print an ISO-8601 timestamped banner so cron runs are visible in the log.
@@ -29,6 +31,7 @@ log_run_start() {
   ts="$(date --iso-8601=seconds 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S%z')"
   echo "=== certbot run started at ${ts} ==="
   [[ "${DRYRUN:-0}" == "1" ]] && echo "=== dry-run mode enabled ==="
+  [[ "${RECONFIGURE:-0}" == "1" ]] && echo "=== reconfigure mode enabled ==="
   echo
 }
 
@@ -57,6 +60,33 @@ ensure_tree_permissions() {
 # validate_runtime_settings:
 # Validate required env/settings and prepare certbot directories before issuance.
 validate_runtime_settings() {
+  if [[ "${DRYRUN-0}" != "0" && "${DRYRUN-0}" != "1" ]] ||
+     [[ "${RECONFIGURE-0}" != "0" && "${RECONFIGURE-0}" != "1" ]]; then
+    echo "ERROR: DRYRUN and RECONFIGURE must be 0 or 1" >&2
+    exit 1
+  fi
+  if [[ "${DRYRUN:-0}" == "1" && "${RECONFIGURE:-0}" == "1" ]]; then
+    echo "ERROR: DRYRUN=1 and RECONFIGURE=1 cannot be combined" >&2
+    exit 1
+  fi
+
+  # Reject unknown selectors before touching certificate state or calling Certbot.
+  if [[ -n "${CERTNAME:-}" ]]; then
+    local configured_certnames=(
+{% for item in certbot_lineages %}
+      {{ item.certname | quote }}
+{% endfor %}
+    )
+    local name matched=0
+    for name in "${configured_certnames[@]}"; do
+      [[ "$CERTNAME" != "$name" ]] || matched=1
+    done
+    if (( matched == 0 )); then
+      echo "ERROR: CERTNAME must match a configured lineage" >&2
+      exit 1
+    fi
+  fi
+
   local required=(
     HCLOUD_ZONE
     HCLOUD_TOKEN
@@ -107,26 +137,45 @@ validate_runtime_settings() {
 makecert() {
   local domain="${1:?Usage: makecert <domain> <cert-name>}"
   local certname="${2:?Usage: makecert <domain> <cert-name>}"
+  shift 2
+  local profile=("$@")
+  if [[ -n "${CERTNAME:-}" && "$CERTNAME" != "$certname" ]]; then
+    return 0
+  fi
 
-  # Build optional dry-run flag list.
+  # Reconfigure tests with staging itself and saves only renewal settings.
+  local operation=certonly
+  local mode_args=(--keep-until-expiring)
+  local domains=(-d "$domain")
+  if [[ "${RECONFIGURE:-0}" == "1" ]]; then
+    operation=reconfigure
+    mode_args=(--no-reuse-key)
+    domains=()
+  fi
+
   local maybe_dry=()
   [[ "${DRYRUN:-0}" == "1" ]] && maybe_dry+=(--dry-run)
+  local deploy_hook={{ certbot_deploy_hook | quote }}
+  local maybe_deploy=()
+  [[ -z "$deploy_hook" ]] || maybe_deploy+=(--deploy-hook "$deploy_hook")
 
-  echo "Attempting to make/renew cert for $domain (lineage: $certname) using $CERTBOT_EMAIL"
+  echo "Running $operation for $domain (lineage: $certname) using $CERTBOT_EMAIL"
 
   # Run certbot with explicit config/work/log directories and Hetzner hooks.
-  certbot certonly \
+  certbot "$operation" \
     --config-dir "$CERTBOT_CONFIG_DIR" \
     --work-dir "$CERTBOT_WORK_DIR" \
     --logs-dir "$CERTBOT_LOGS_DIR" \
-    --keep-until-expiring \
+    "${mode_args[@]}" \
     --manual --preferred-challenges dns \
     --manual-auth-hook "$CERTBOT_AUTH_HOOK_PATH auth" \
     --manual-cleanup-hook "$CERTBOT_AUTH_HOOK_PATH cleanup" \
     --cert-name "$certname" \
     --email "$CERTBOT_EMAIL" --agree-tos --no-eff-email --non-interactive \
     "${maybe_dry[@]}" \
-    -d "$domain"
+    "${maybe_deploy[@]}" \
+    "${profile[@]}" \
+    "${domains[@]}"
 
   # Certbot creates/updates files; enforce target ownership/modes afterwards.
   ensure_tree_permissions "$CERTBOT_CONFIG_DIR"
@@ -142,5 +191,6 @@ log_run_start
 
 # Iterate configured lineages sequentially
 {% for item in certbot_lineages %}
-makecert {{ item.domain | quote }} {{ item.certname | quote }}
+makecert {{ item.domain | quote }} {{ item.certname | quote }}{% if item.key_type is defined %} --key-type {{ item.key_type | quote }}{% endif %}{% if item.elliptic_curve is defined %} --elliptic-curve {{ item.elliptic_curve | quote }}{% endif %}
+
 {% endfor %}
