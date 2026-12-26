@@ -208,6 +208,32 @@ Consult the help for the installed Borgmatic version before running destructive
 or repository-modifying actions. Do not put secrets in command arguments; use
 the protected configuration or Borgmatic credential commands.
 
+## Independent recovery material
+
+After initialization, use a separate caller-owned export workflow for each
+independently initialized repository, even when repositories share a passphrase.
+For Borg 1.x, [native `borg key export`](https://borgbackup.readthedocs.io/en/1.4.4/usage/key.html#borg-key-export)
+preserves the key's passphrase encryption; recovery also needs the passphrase
+used when that copy was exported. Use the existing protected Borgmatic
+configuration through its [arbitrary Borg command interface](https://torsion.org/borgmatic/how-to/run-arbitrary-borg-commands/),
+select one repository, and export to a file rather than task output. A
+caller-owned `ansible.builtin.fetch` task can retrieve that file without
+printing its contents. This role does not export recovery material or require
+repository availability during convergence.
+
+Record the repository ID, location, and export date alongside each copy. Use
+mode `'0700'` for recovery directories and `'0600'` for files on both the source
+host and controller; suppress secret-bearing task logs and diffs. Retain the
+export independently of the source host, controller, and repository it unlocks.
+Keep its passphrase separately in Ansible Vault, with Vault recovery access
+available after those systems are lost.
+
+Refresh retained exports after passphrase or key changes. Retired exports can
+still unlock the same repository with their old passphrases: a
+[passphrase change](https://borgbackup.readthedocs.io/en/1.4.4/usage/key.html#borg-key-change-passphrase)
+does not replace the underlying repository key. Recovery material does not
+contain backup data; retain and test the repository backups separately.
+
 ## Upgrade process
 
 Borg and Borgmatic version defaults live in `defaults/main.yml`. Inventory may

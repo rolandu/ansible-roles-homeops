@@ -138,6 +138,33 @@ separately if notification delivery itself is critical.
 All configuration, password, and environment files are owned by root and use
 mode `'0600'`. Secret-bearing tasks suppress logging and diffs.
 
+## Independent recovery material
+
+After initialization, use a separate caller-owned workflow to preserve each
+repository's original stored `config` and every `keys/<original-storage-id>`
+file byte-for-byte, retaining their original names. For local or SFTP
+repositories, copy those files directly with the corresponding filesystem or
+SFTP tooling; other backends need their own verified object-copy workflow.
+See Restic's [repository format](https://restic.readthedocs.io/en/stable/100_references.html#repository-format)
+and [key format](https://restic.readthedocs.io/en/stable/100_references.html#keys-encryption-and-mac).
+Multiple password-protected key objects may unlock the same repository master
+key. `restic cat config` produces decoded JSON, and `restic cat masterkey`
+exposes plaintext secrets; neither preserves the original encrypted recovery
+metadata. This role does not export that metadata or require repository
+availability during convergence.
+
+Record the repository ID, location, and copy date alongside each retained set.
+Use mode `'0700'` for recovery directories and `'0600'` for files, and suppress
+secret-bearing task logs and diffs. Retain copies independently of the source
+host, controller, and repository they unlock. Keep the corresponding passwords
+separately in Ansible Vault, with Vault recovery access available after those
+systems are lost.
+
+Refresh the retained set after password or key changes. Retired key copies
+remain usable with their old passwords to unlock the same master key, even
+after removal from the live repository. Recovery metadata does not contain
+backup data; retain and test the repository backups separately.
+
 ## Updating Resticprofile
 
 The release and its integrity pins live together in `defaults/main.yml`:
