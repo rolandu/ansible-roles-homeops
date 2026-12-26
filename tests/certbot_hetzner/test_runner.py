@@ -326,6 +326,33 @@ if name == 'mkdir':
 
 
 class RoleContractTests(unittest.TestCase):
+    def test_base_packages_use_explicit_os_family_fact(self):
+        """C24: Actual package selector renders Debian/RedHat choices without injected aliases (2 instances)."""
+        environment = Environment(undefined=StrictUndefined)
+        environment.filters["ternary"] = lambda condition, yes, no: yes if condition else no
+        selector = environment.from_string(
+            task("Ensure base tools are present (jq, dig)")["ansible.builtin.package"]["name"]
+        )
+        for family, expected in (("Debian", ["jq", "dnsutils"]), ("RedHat", ["jq", "bind-utils"])):
+            with self.subTest(family=family):
+                self.assertEqual(yaml.safe_load(selector.render(ansible_facts={"os_family": family})), expected)
+
+    def test_hcloud_path_uses_explicit_env_fact_and_preserves_fallback(self):
+        """C25: Actual PATH expression handles custom/missing/empty facts without aliases (4 instances)."""
+        path_template = ENVIRONMENT.from_string(task("Check installed hcloud version from PATH")["environment"]["PATH"])
+        fallback = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        for facts, expected in (
+            ({"env": {"PATH": "/opt/example-tools:/usr/bin"}}, "/opt/example-tools:/usr/bin"),
+            ({}, fallback),
+            ({"env": {}}, fallback),
+            ({"env": {"PATH": ""}}, ""),
+        ):
+            with self.subTest(facts=facts):
+                self.assertEqual(
+                    path_template.render(app_root_dir="/opt/example", ansible_facts=facts),
+                    "/opt/example/bin:" + expected,
+                )
+
     def test_hcloud_version_probe_runs_read_only_in_check_mode(self):
         """C19: Real probe shell reads stub matching/outdated/missing tools without mutations (3 instances)."""
         probe = task("Check installed hcloud version from PATH")

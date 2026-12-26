@@ -65,7 +65,7 @@
   ansible.builtin.package:
     name: >-
       {{
-        (ansible_os_family == 'RedHat') | ternary(
+        (ansible_facts['os_family'] == 'RedHat') | ternary(
           ['jq','bind-utils'],
           ['jq','dnsutils']
         )
@@ -99,7 +99,7 @@
   args:
     executable: /bin/bash
   environment:
-    PATH: "{{ app_root_dir }}/bin:{{ ansible_env.PATH | default('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin') }}"
+    PATH: "{{ app_root_dir }}/bin:{{ (ansible_facts['env'] | default({}))['PATH'] | default('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin') }}"
   register: hcloud_version_cmd
   check_mode: false
   changed_when: false
