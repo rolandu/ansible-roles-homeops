@@ -208,6 +208,79 @@ Consult the help for the installed Borgmatic version before running destructive
 or repository-modifying actions. Do not put secrets in command arguments; use
 the protected configuration or Borgmatic credential commands.
 
+## Optional manual repository mounting
+
+```yaml
+borgmatic_backup_mount_enabled: false
+borgmatic_backup_mount_dir: /mnt/borgmatic
+```
+
+The flag must be a YAML boolean. With it disabled, the role adds no mount
+packages, probes or directory changes. Enabling it provisions capability and
+an empty root-owned directory with mode `'0700'`; convergence never mounts,
+initializes or checks repository availability.
+
+Both backup roles choose the same distribution runtime automatically:
+installed FUSE3 wins; a genuine FUSE2 runtime is preserved; otherwise FUSE3
+is installed. Installed package versions, helper ownership and helper versions
+must agree. `libfuse2` alone and a transitional package named `fuse` do not
+prove a FUSE2 runtime. Unknown or inconsistent helpers fail for operator repair.
+APT uses `force_apt_get` and refuses package removals; there is no fallback to
+another stack after installation errors. The roles do not create custom helper
+symlinks or change `fuse.conf`. Distribution FUSE3 supplies the `fusermount` compatibility command.
+
+The directory must be a normalized absolute non-root path. Existing symlinks
+(including parents), non-directories, nonempty directories and active mounts
+at or below it are rejected before mount package changes. It must not overlap
+sources, local repositories or role-owned paths in either direction; existing
+source/repository aliases are resolved. Protected paths must use normalized
+absolute spellings, and dangling aliases are rejected. Remote repository locations are not
+local paths. Uncheckable dynamic or relative paths fail with mounting enabled.
+Choose a dedicated path outside every source tree; exclusions do not waive
+this rule. The probe receives only paths, never the secret-bearing native
+configuration.
+
+Disabling the flag or running teardown preserves the directory and installed
+packages and never unmounts. Mounts are manual sessions, not services, boot
+mounts or cron jobs. Unmount before backup maintenance (especially prune or
+compact), changing versions, reconverging with mounting enabled, or teardown.
+Keep credentials in the protected configuration and secret files, not command
+arguments. Inspect the installed command's help for version-specific flags.
+
+Archived absolute symlinks can lead out of the mount to the live host; inspect
+symlink targets before following them or copying their contents. See the
+[worked checks and extension guide](../../tests/backup_mount/README.md).
+
+Borg additionally installs `pkg-config` and the selected headers:
+`libfuse3-dev` with `borgbackup[pyfuse3]`, or `libfuse-dev` with
+`borgbackup[llfuse]`. The Borg version pin and managed virtual environment are
+unchanged. With `borgmatic_backup_install_packages: false`, provide the
+selected runtime, matching headers and existing build prerequisites yourself;
+the role still manages the pinned Python packages and mount binding. The OS,
+Python and binding must support that pin: installation failure requires fixing
+prerequisites or selecting a separately tested version, never an automatic
+version change. The target probe requires Python 3.8 or newer.
+
+Enabled safety validation rejects `patterns` and `patterns_from`, which can
+introduce additional source roots, and ambiguous `file://` repository syntax.
+Use literal absolute `source_directories` and absolute local repository paths;
+normal exclusion patterns remain supported.
+
+Run the native [mount/unmount workflow](https://torsion.org/borgmatic/how-to/extract-a-backup/#mount-a-filesystem)
+on the backup host as root, selecting a configured repository label:
+
+```bash
+sudo /usr/local/bin/borgmatic mount --repository offsite --archive latest \
+  --mount-point /mnt/borgmatic --config /etc/borgmatic/config.yaml
+sudo ls /mnt/borgmatic
+# Browse/copy the required files from the read-only archive.
+sudo /usr/local/bin/borgmatic umount --mount-point /mnt/borgmatic \
+  --config /etc/borgmatic/config.yaml
+```
+
+Borg normally daemonizes the mount; it can remain mounted after the command
+returns. Always issue the explicit unmount when finished.
+
 ## Independent recovery material
 
 After initialization, use a separate caller-owned export workflow for each

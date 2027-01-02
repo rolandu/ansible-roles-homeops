@@ -2,6 +2,7 @@
 - name: Validate Resticprofile role control settings
   ansible.builtin.assert:
     that:
+      - resticprofile_mount_enabled | type_debug == "bool"
       - resticprofile_teardown | type_debug == "bool"
       - resticprofile_install_packages | type_debug == "bool"
       - resticprofile_schedule_enabled | type_debug == "bool"

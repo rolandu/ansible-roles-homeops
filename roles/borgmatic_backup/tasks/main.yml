@@ -2,6 +2,7 @@
 - name: Validate Borgmatic backup control settings
   ansible.builtin.assert:
     that:
+      - borgmatic_backup_mount_enabled | type_debug == "bool"
       - borgmatic_backup_teardown | type_debug == 'bool'
       - borgmatic_backup_install_packages | type_debug == 'bool'
       - borgmatic_backup_schedule_enabled | type_debug == 'bool'

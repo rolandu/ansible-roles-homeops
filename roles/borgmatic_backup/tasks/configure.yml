@@ -47,6 +47,10 @@
     fail_msg: Borgmatic scheduled arguments must be single-line strings.
   loop: "{{ borgmatic_backup_run_arguments }}"
 
+- name: Prepare optional manual Borgmatic mounts
+  ansible.builtin.include_tasks: mount.yml
+  when: borgmatic_backup_mount_enabled
+
 - name: Install Borgmatic backup prerequisites
   ansible.builtin.package:
     name: "{{ borgmatic_backup_packages }}"
@@ -58,7 +62,11 @@
 - name: Install Borg and Borgmatic in the managed virtual environment
   ansible.builtin.pip:
     name:
-      - "borgbackup=={{ borgmatic_backup_borg_version }}"
+      - >-
+        borgbackup{{
+          ('[pyfuse3]' if (_borgmatic_backup_mount_probe.stdout | from_json).runtime == 3 else '[llfuse]')
+          if borgmatic_backup_mount_enabled else ''
+        }}=={{ borgmatic_backup_borg_version }}
       - "borgmatic=={{ borgmatic_backup_borgmatic_version }}"
     state: present
     virtualenv: "{{ borgmatic_backup_venv_path }}"

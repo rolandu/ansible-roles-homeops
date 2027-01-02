@@ -1,0 +1,30 @@
+---
+- name: Verify provisioned Restic mount capability without mounting
+  hosts: resticprofile_backup_targets
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Inspect retained Restic mount directory
+      ansible.builtin.stat:
+        path: /mnt/resticprofile
+      register: mount_directory
+
+    - name: Verify protected directory is retained
+      ansible.builtin.assert:
+        that:
+          - mount_directory.stat.isdir
+          - mount_directory.stat.uid == 0
+          - mount_directory.stat.gid == 0
+          - mount_directory.stat.mode == '0700'
+
+    - name: Verify the scheduled wrapper still rejects mount
+      ansible.builtin.command:
+        argv:
+          - /opt/resticprofile/bin/run-resticprofile
+          - --profile
+          - primary
+          - mount
+          - /mnt/resticprofile
+      register: rejected_mount
+      changed_when: false
+      failed_when: rejected_mount.rc != 64

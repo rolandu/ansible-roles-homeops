@@ -9,6 +9,9 @@ borgmatic_backup_venv_path: "{{ borgmatic_backup_install_root }}"
 borgmatic_backup_borg_path: /usr/local/bin/borg
 borgmatic_backup_borgmatic_path: /usr/local/bin/borgmatic
 
+borgmatic_backup_mount_enabled: false
+borgmatic_backup_mount_dir: /mnt/borgmatic
+
 borgmatic_backup_install_packages: true
 borgmatic_backup_packages:
   - build-essential

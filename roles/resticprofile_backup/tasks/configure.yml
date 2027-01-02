@@ -176,6 +176,10 @@
     _resticprofile_archive_name: >-
       resticprofile_no_self_update_{{ resticprofile_version }}_linux_{{ resticprofile_architecture_map[ansible_facts['architecture']] }}.tar.gz
 
+- name: Prepare optional manual Resticprofile mounts
+  ansible.builtin.include_tasks: mount.yml
+  when: resticprofile_mount_enabled
+
 - name: Install Resticprofile runtime packages
   ansible.builtin.package:
     name: "{{ resticprofile_packages }}"

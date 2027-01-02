@@ -18,6 +18,9 @@ resticprofile_release_dir: >-
 resticprofile_download_dir: /var/cache/resticprofile
 resticprofile_binary_path: /usr/local/bin/resticprofile
 
+resticprofile_mount_enabled: false
+resticprofile_mount_dir: /mnt/resticprofile
+
 resticprofile_install_packages: true
 resticprofile_packages:
   - ca-certificates

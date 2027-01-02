@@ -1,0 +1,53 @@
+{# Match the native profile's recursive merge and source-list append semantics,
+   then project paths only; credentials and other native settings stay here. #}
+{% set paths = namespace(protected=[resticprofile_install_root, resticprofile_release_dir, resticprofile_download_dir, resticprofile_config_dir, resticprofile_script_dir, resticprofile_script_path, resticprofile_binary_path, resticprofile_log_file, resticprofile_lock_file, resticprofile_cron_file, resticprofile_logrotate_file], uncheckable=false) %}
+{% for target in _resticprofile_raw_targets %}
+{% set extra = resticprofile_extra_config | combine(target.extra_config | default({}), recursive=true) %}
+{% set effective = {'repository': target.repository, 'backup': {'source': resticprofile_sources}} | combine(extra, recursive=true, list_merge='append') %}
+{% set sources = effective.backup.source | default([]) if effective.backup is mapping else none %}
+{% if sources is string %}
+{% set paths.protected = paths.protected + [sources] %}
+{% elif sources is sequence and sources is not mapping %}
+{% set paths.protected = paths.protected + sources %}
+{% else %}
+{% set paths.uncheckable = true %}
+{% endif %}
+{% if 'inherit' in effective or 'repository-file' in effective %}
+{% set paths.uncheckable = true %}
+{% endif %}
+{% if effective.backup is mapping %}
+{% for key in ['files-from', 'files-from-raw', 'files-from-verbatim', 'stdin', 'stdin-from-command'] %}
+{% if key in effective.backup or key in effective %}
+{% set paths.uncheckable = true %}
+{% endif %}
+{% endfor %}
+{% endif %}
+{# Command sections can override shared Restic repository flags. Include all
+   such paths without passing any other section settings to the probe. #}
+{% set repositories = namespace(values=[effective.repository | default(none)]) %}
+{% for name, section in effective.items() if section is mapping and name != 'env' %}
+{% if 'repository-file' in section or 'repo' in section %}
+{% set paths.uncheckable = true %}
+{% endif %}
+{% if 'repository' in section %}
+{% set repositories.values = repositories.values + [section.repository] %}
+{% endif %}
+{% endfor %}
+{% if 'repo' in effective %}
+{% set paths.uncheckable = true %}
+{% endif %}
+{% for path in repositories.values %}
+{% if path is not string %}
+{% set paths.uncheckable = true %}
+{% elif path.startswith('local:') %}
+{% set paths.protected = paths.protected + [path[6:]] %}
+{% elif path.startswith('/') or ':' not in path %}
+{% set paths.protected = paths.protected + [path] %}
+{% elif path is match('^(s3|sftp|rest|rclone|b2|azure|gs|swift):') %}
+{# Native remote backend: no filesystem inspection. #}
+{% else %}
+{% set paths.uncheckable = true %}
+{% endif %}
+{% endfor %}
+{% endfor %}
+{{ {'directory': resticprofile_mount_dir, 'protected': paths.protected, 'uncheckable': paths.uncheckable, 'borg': false} | to_json }}

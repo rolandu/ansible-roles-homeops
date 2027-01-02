@@ -1,0 +1,65 @@
+---
+- name: Require supported Python for the read-only mount preflight
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.python.version.major == 3
+      - ansible_facts.python.version.minor >= 8
+    fail_msg: Optional manual mounting requires target Python 3.8 or newer.
+
+- name: Check manual mount safety before changing the host
+  block:
+    - name: Inspect mount directory safety and distribution FUSE runtime
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_facts.python.executable }}"
+          - -c
+          - "{{ lookup('ansible.builtin.file', role_path ~ '/files/mount_preflight.py') }}"
+        stdin: "{{ lookup('ansible.builtin.template', 'mount-paths.json.j2') | from_yaml | to_json }}"
+      register: _resticprofile_mount_probe
+      changed_when: false
+      check_mode: false
+      no_log: true
+  rescue:
+    - name: Report mount preflight failure
+      ansible.builtin.fail:
+        msg: "{{ _resticprofile_mount_probe.stderr | default('Mount safety inputs could not be evaluated.') }}"
+
+- name: Require caller-provided mount prerequisites when package installation is disabled
+  ansible.builtin.assert:
+    that:
+      - (_resticprofile_mount_probe.stdout | from_json).ready
+    fail_msg: >-
+      Mount prerequisites are missing. Provide the distribution FUSE runtime
+      and, for Borg, pkg-config and matching development headers, or enable
+      the role's install_packages setting.
+  when: not resticprofile_install_packages
+
+- name: Install selected FUSE mount prerequisites without removing packages
+  ansible.builtin.apt:
+    name: "{{ (_resticprofile_mount_probe.stdout | from_json).packages }}"
+    state: present
+    force_apt_get: true
+    fail_on_autoremove: true
+  when: resticprofile_install_packages
+
+- name: Recheck mount safety and FUSE prerequisites before directory creation
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_facts.python.executable }}"
+      - -c
+      - "{{ lookup('ansible.builtin.file', role_path ~ '/files/mount_preflight.py') }}"
+    stdin: >-
+      {{ lookup('ansible.builtin.template', 'mount-paths.json.j2')
+         | from_yaml | combine({'require_ready': true}) | to_json }}
+  register: _resticprofile_mount_verified
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Create inactive manual mount directory
+  ansible.builtin.file:
+    path: "{{ resticprofile_mount_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'

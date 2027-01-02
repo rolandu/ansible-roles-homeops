@@ -1,0 +1,31 @@
+{# Project paths only. Never transfer the native secret-bearing configuration. #}
+{% set paths = namespace(protected=[borgmatic_backup_install_root, borgmatic_backup_venv_path, borgmatic_backup_config_dir, borgmatic_backup_borg_path, borgmatic_backup_borgmatic_path, borgmatic_backup_log_file, borgmatic_backup_lock_file, borgmatic_backup_cron_file, borgmatic_backup_logrotate_file], uncheckable=false) %}
+{% if 'patterns' in borgmatic_backup_config or 'patterns_from' in borgmatic_backup_config %}
+{% set paths.uncheckable = true %}
+{% endif %}
+{% set sources = borgmatic_backup_config.source_directories | default([]) %}
+{% if sources is not sequence or sources is string or sources is mapping %}
+{% set paths.uncheckable = true %}
+{% else %}
+{% set paths.protected = paths.protected + sources %}
+{% endif %}
+{% set repositories = borgmatic_backup_config.repositories | default([]) %}
+{% if repositories is not sequence or repositories is string or repositories is mapping %}
+{% set paths.uncheckable = true %}
+{% else %}
+{% for repository in repositories %}
+{% set path = repository.path | default(none) if repository is mapping else repository %}
+{% if path is not string %}
+{% set paths.uncheckable = true %}
+{% elif path.startswith('file://') %}
+{% set paths.uncheckable = true %}
+{% elif path.startswith('/') or ':' not in path %}
+{% set paths.protected = paths.protected + [path] %}
+{% elif path.startswith('ssh://') or path is match('^[^/]+:') %}
+{# Native remote location: no filesystem inspection. #}
+{% else %}
+{% set paths.uncheckable = true %}
+{% endif %}
+{% endfor %}
+{% endif %}
+{{ {'directory': borgmatic_backup_mount_dir, 'protected': paths.protected, 'uncheckable': paths.uncheckable, 'borg': true} | to_json }}

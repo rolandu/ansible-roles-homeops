@@ -22,13 +22,16 @@ roles/automatic_updates_debian_ubuntu/templates/apt-listchanges.conf.j2: apt-lis
 roles/automatic_updates_debian_ubuntu/templates/needrestart-auto.conf.j2: needrestart template for automatic restart decisions after package updates.
 roles/borgmatic_backup/README.md: Role boundaries, native configuration interface, scheduling, upgrades, operator commands, and teardown documentation.
 roles/borgmatic_backup/defaults/main.yml: Default Borg/Borgmatic versions, prerequisites, managed paths, logging, cron, and teardown controls.
+roles/borgmatic_backup/files/mount_preflight.py: Read-only path safety and distribution FUSE selection probe; accepts path-only JSON.
 roles/borgmatic_backup/meta/main.yml: Borgmatic backup role metadata and Debian/Ubuntu compatibility baseline.
 roles/borgmatic_backup/tasks/configure.yml: Validates inputs, installs Borg/Borgmatic, renders secure configuration, and manages logging and cron.
 roles/borgmatic_backup/tasks/main.yml: Role entry point for control validation and configure or teardown selection.
+roles/borgmatic_backup/tasks/mount.yml: Opt-in manual mount prerequisites and protected inactive directory provisioning.
 roles/borgmatic_backup/tasks/teardown.yml: Removes role-managed local Borgmatic state without touching repository data.
 roles/borgmatic_backup/templates/config.yaml.j2: Serializes the caller-owned native Borgmatic configuration mapping as YAML.
 roles/borgmatic_backup/templates/cron.j2: Direct flock-protected Borgmatic cron invocation with managed logging.
 roles/borgmatic_backup/templates/logrotate.j2: Rotation policy for the dedicated Borgmatic backup log.
+roles/borgmatic_backup/templates/mount-paths.json.j2: Projects native Borg source and local repository paths without credentials for mount safety.
 roles/certbot_hetzner/README.md: Role documentation for issuing Let's Encrypt certificates with certbot and Hetzner DNS-01 hooks.
 roles/certbot_hetzner/defaults/main.yml: Default certbot, Hetzner token, certificate domain, renewal, and hook settings.
 roles/certbot_hetzner/meta/main.yml: Role metadata for Hetzner-backed certbot certificate management.
@@ -115,13 +118,16 @@ roles/openvpn_server/templates/renew-crl.py.j2: Locked expiry-aware EasyRSA CRL 
 roles/openvpn_server/templates/server.conf.j2: OpenVPN server configuration template for listener, network, routes, DNS, and crypto settings.
 roles/resticprofile_backup/README.md: Multi-target inputs, Gatus reporting, security, scheduling, teardown, and manual workflow.
 roles/resticprofile_backup/defaults/main.yml: Default release, multi-target, Gatus, backup policy, retention, paths, logging, and cron settings.
+roles/resticprofile_backup/files/mount_preflight.py: Read-only path safety and distribution FUSE selection probe; identical policy for independent roles.
 roles/resticprofile_backup/meta/main.yml: Role metadata and supported Debian/Ubuntu platform baseline.
 roles/resticprofile_backup/tasks/configure.yml: Validates targets, installs Resticprofile, and manages secure profiles, Gatus hooks, logging, and cron.
 roles/resticprofile_backup/tasks/main.yml: Role entry point for control validation and configure or teardown selection.
+roles/resticprofile_backup/tasks/mount.yml: Opt-in manual FUSE prerequisites and protected inactive directory provisioning.
 roles/resticprofile_backup/tasks/teardown.yml: Removes role-managed local Resticprofile files without touching repository data.
 roles/resticprofile_backup/templates/cron.j2: Explicit root cron entries for optional Restic backup and check schedules.
 roles/resticprofile_backup/templates/environment.j2: Root-only dotenv file for per-target Restic backend credentials.
 roles/resticprofile_backup/templates/logrotate.j2: Rotation policy for the dedicated Resticprofile backup log.
+roles/resticprofile_backup/templates/mount-paths.json.j2: Projects effective per-profile source and local repository paths after native overrides.
 roles/resticprofile_backup/templates/profiles.yaml.j2: Secure YAML rendering of the effective Resticprofile configuration.
 roles/resticprofile_backup/templates/run-resticprofile.sh.j2: Locked command wrapper for supported Resticprofile operations.
 roles/ssh_root_client/README.md: Role contract, server schema, host-key requirements, public-key export, and manual remote setup workflow.
@@ -170,6 +176,9 @@ roles/wireguard_server/tasks/preshared_keys.yml: Calls server PSK persistence an
 roles/wireguard_server/templates/client.conf.j2: WireGuard client configuration template with peer keys, endpoint, DNS, and allowed IPs.
 roles/wireguard_server/templates/wg0.conf.j2: WireGuard server interface template with listener, keys, peers, and routing hooks.
 scripts/index-repo.sh: Bash indexer that lists Git-visible repo files and preserves descriptions after the path delimiter.
+tests/backup_mount/README.md: Offline and opt-in FUSE test commands, worked safety case, coverage and failure investigation.
+tests/backup_mount/test_preflight.py: Offline filesystem safety, FUSE package/helper selection and effective configuration path tests.
+tests/backup_mount/validate.yml: Local-only actual role rejection tests requiring zero changes for invalid flags and root paths.
 tests/certbot_hetzner/README.md: Focused offline Certbot runner test commands, case coverage, failure investigation and runtime limits.
 tests/certbot_hetzner/test_runner.py: Offline lineage validation and temporary stub tests for renewal, profiles, reconfigure, selection and deploy hooks.
 tests/docker-installer.sh: Helper script for installing or preparing Docker support for local scenario tests.
@@ -185,6 +194,7 @@ tests/scenarios/borgmatic_backup/converge.yml: Scenario configuration with a loc
 tests/scenarios/borgmatic_backup/run.sh: Docker-backed runner for install, idempotence, command forwarding, backup, restore, and teardown.
 tests/scenarios/borgmatic_backup/teardown.yml: Scenario playbook enabling explicit Borgmatic role teardown.
 tests/scenarios/borgmatic_backup/verify.yml: Scenario assertions plus explicit local repository creation, backup, check, listing, and canary restore.
+tests/scenarios/borgmatic_backup/verify_mount.yml: Verifies protected retained mount directory, Borg pin and selected Python FUSE binding.
 tests/scenarios/borgmatic_backup/verify_teardown.yml: Verifies role-owned files are removed while the local Borg repository remains intact.
 tests/scenarios/docker_compose_project/Dockerfile: Privileged Python 3.11 Docker-in-Docker SSH target for isolated Compose tests.
 tests/scenarios/docker_compose_project/change_compose.yml: Replaces the scenario service name to exercise old-definition down behavior.
@@ -213,6 +223,7 @@ tests/scenarios/resticprofile_backup/converge.yml: Scenario with two local targe
 tests/scenarios/resticprofile_backup/run.sh: Docker-backed scenario runner for configuration, idempotence, restore, and teardown.
 tests/scenarios/resticprofile_backup/teardown.yml: Scenario playbook enabling explicit role teardown.
 tests/scenarios/resticprofile_backup/verify.yml: Scenario assertions plus a real local Restic backup, check, and canary restore.
+tests/scenarios/resticprofile_backup/verify_mount.yml: Verifies retained protected mount directory and wrapper mount rejection.
 tests/scenarios/resticprofile_backup/verify_teardown.yml: Scenario assertions that role-owned local files were removed.
 tests/scenarios/ssh_user_keys_generate/converge.yml: Scenario converge playbook for SSH key generation.
 tests/scenarios/ssh_user_keys_generate/run.sh: Docker-backed scenario runner for SSH user key generation.

@@ -62,10 +62,10 @@
           - managed_stats['/etc/logrotate.d/borgmatic-backup'].mode == '0644'
           - managed_stats['/var/log/borgmatic-backup.log'].mode == '0640'
           - config_text is search('/var/lib/borgmatic-test-repository')
-          - config_text is search('label: local')
+          - "config_text is search('label: local')"
           - config_text is search('/srv/borgmatic-test')
           - config_text is search('/srv/borgmatic-test/excluded')
-          - config_text is search('keep_daily: 7')
+          - "config_text is search('keep_daily: 7')"
           - cron_text is search('15 0 \\* \\* \\* root')
           - cron_text is search('/usr/bin/flock')
           - cron_text is search('/run/lock/borgmatic-backup.lock')

@@ -242,3 +242,76 @@ sudo /opt/resticprofile/bin/run-resticprofile --profile offsite restore latest \
 ```
 
 Do not enable scheduling until a real backup and restore have both succeeded.
+
+## Optional manual repository mounting
+
+```yaml
+resticprofile_mount_enabled: false
+resticprofile_mount_dir: /mnt/resticprofile
+```
+
+The flag must be a YAML boolean. With it disabled, the role adds no mount
+packages, probes or directory changes. Enabling it provisions capability and
+an empty root-owned directory with mode `'0700'`; convergence never mounts,
+initializes or checks repository availability.
+
+Both backup roles choose the same distribution runtime automatically:
+installed FUSE3 wins; a genuine FUSE2 runtime is preserved; otherwise FUSE3
+is installed. Installed package versions, helper ownership and helper versions
+must agree. `libfuse2` alone and a transitional package named `fuse` do not
+prove a FUSE2 runtime. Unknown or inconsistent helpers fail for operator repair.
+APT uses `force_apt_get` and refuses package removals; there is no fallback to
+another stack after installation errors. The roles do not create custom helper
+symlinks or change `fuse.conf`. Distribution FUSE3 supplies the `fusermount` compatibility command.
+
+The directory must be a normalized absolute non-root path. Existing symlinks
+(including parents), non-directories, nonempty directories and active mounts
+at or below it are rejected before mount package changes. It must not overlap
+sources, local repositories or role-owned paths in either direction; existing
+source/repository aliases are resolved. Protected paths must use normalized
+absolute spellings, and dangling aliases are rejected. Remote repository locations are not
+local paths. Uncheckable dynamic or relative paths fail with mounting enabled.
+Choose a dedicated path outside every source tree; exclusions do not waive
+this rule. The probe receives only paths, never the secret-bearing native
+configuration.
+
+Disabling the flag or running teardown preserves the directory and installed
+packages and never unmounts. Mounts are manual sessions, not services, boot
+mounts or cron jobs. Unmount before backup maintenance (especially prune or
+compact), changing versions, reconverging with mounting enabled, or teardown.
+Keep credentials in the protected configuration and secret files, not command
+arguments. Inspect the installed command's help for version-specific flags.
+
+Archived absolute symlinks can lead out of the mount to the live host; inspect
+symlink targets before following them or copying their contents. See the
+[worked checks and extension guide](../../tests/backup_mount/README.md).
+
+With `resticprofile_install_packages: false`, provide the selected runtime
+and existing Restic prerequisites yourself. Mount support does not change the
+Resticprofile version/checksums, Restic distribution package, profile merging,
+credentials or schedules. The target probe requires Python 3.8 or newer.
+
+The probe checks each effective profile after caller-wide and target-specific
+`extra_config` overrides, including appended backup sources and overridden
+repositories. Literal absolute sources and local repositories (including
+`local:/absolute/path`) are supported. Indirect sources such as `files-from`,
+stdin, inherited profiles and `repository-file` are uncheckable and rejected
+when mounting is enabled.
+
+Use the native [Resticprofile command](https://creativeprojects.github.io/resticprofile/usage/)
+on the backup host as root. The scheduled wrapper deliberately rejects
+`mount`; it retains its short-lived locked command interface. Select one
+configured profile, for example `local`, rather than the sequential group:
+
+```bash
+sudo /usr/local/bin/resticprofile -c /etc/resticprofile/profiles.yaml \
+  -n local mount /mnt/resticprofile
+# Keep that foreground process running. In another terminal:
+sudo ls /mnt/resticprofile/snapshots
+# Browse/copy the required files from the read-only snapshots.
+sudo fusermount -u /mnt/resticprofile
+```
+
+Restic keeps the mount in the foreground. Ctrl-C in that terminal also ends
+the session; confirm it is unmounted before maintenance. Direct invocation
+does not hold the role wrapper's scheduling lock for the mount's lifetime.

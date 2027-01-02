@@ -48,11 +48,11 @@
           - config_text is search('/var/lib/resticprofile-test-secondary')
           - config_text is search('/srv/resticprofile-test')
           - config_text is search('/srv/resticprofile-test/excluded')
-          - config_text is search('one-file-system: false')
-          - config_text is search('keep-monthly: 12')
-          - config_text is search('keep-yearly: 3')
-          - config_text is search('password-file: /etc/resticprofile/repository-password-primary')
-          - config_text is search('password-file: /etc/resticprofile/repository-password-secondary')
+          - "config_text is search('one-file-system: false')"
+          - "config_text is search('keep-monthly: 12')"
+          - "config_text is search('keep-yearly: 3')"
+          - "config_text is search('password-file: /etc/resticprofile/repository-password-primary')"
+          - "config_text is search('password-file: /etc/resticprofile/repository-password-secondary')"
           - config_text is search('all:')
           - config_text is search('- primary')
           - config_text is search('- secondary')

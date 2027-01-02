@@ -140,3 +140,19 @@ The [role walkthrough](../../roles/wireguard_server/README.md#worked-verificatio
 The current user must be able to access Docker. If Docker was just installed or
 your user was just added to the `docker` group, log out and back in before
 running these scripts.
+
+## Optional backup repository mounts
+
+Both backup scenarios first converge with mounting disabled, then enable it,
+check an inactive root-only directory and Borg's pinned mount binding, repeat
+for idempotence, exercise caller-provided OS packages, disable and teardown
+while preserving the directory. `HOMEOPS_TEST_FUSE2=1` preinstalls genuine FUSE2
+to exercise preservation instead of fresh FUSE3 selection.
+
+The default SSH target has no FUSE device/capabilities. Actual mount, canary
+browse, write refusal, active-mount rejection and unmount checks require
+`HOMEOPS_TEST_FUSE=1`. This explicitly grants `/dev/fuse`, `SYS_ADMIN` and an
+unconfined AppArmor profile to the disposable target. See the
+[offline checks and worked examples](../backup_mount/README.md) for commands,
+coverage and failure investigation. Without this opt-in, import and directory
+checks are capability checks only.

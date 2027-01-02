@@ -1,0 +1,29 @@
+---
+- name: Verify provisioned Borg mount capability without mounting
+  hosts: role_backup
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Inspect retained Borg mount directory
+      ansible.builtin.stat:
+        path: /mnt/borgmatic
+      register: mount_directory
+
+    - name: Verify protected directory is retained
+      ansible.builtin.assert:
+        that:
+          - mount_directory.stat.isdir
+          - mount_directory.stat.uid == 0
+          - mount_directory.stat.gid == 0
+          - mount_directory.stat.mode == '0700'
+
+    - name: Verify the selected Borg binding imports and Borg pin is unchanged
+      ansible.builtin.command:
+        argv:
+          - /opt/borgmatic/bin/python
+          - -c
+          - >-
+            import importlib, importlib.metadata;
+            importlib.import_module('{{ "llfuse" if lookup("env", "HOMEOPS_TEST_FUSE2") == "1" else "pyfuse3" }}');
+            assert importlib.metadata.version('borgbackup') == '1.4.4'
+      changed_when: false

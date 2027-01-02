@@ -1,0 +1,81 @@
+---
+# Local-only rejection tests: every role invocation must fail before mutation.
+- name: Verify early mount rejection without package or directory changes
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+    borgmatic_backup_config:
+      source_directories: [/srv/example]
+      repositories: [{path: 'ssh://backup@example.net/./repository'}]
+    resticprofile_targets:
+      - name: local
+        repository: /srv/example-repository
+        password: secret-canary-never-print
+  tasks:
+    - name: Reject a non-boolean Borgmatic mount flag
+      block:
+        - name: Invoke Borgmatic with an invalid flag
+          ansible.builtin.include_role:
+            name: borgmatic_backup
+          vars:
+            borgmatic_backup_mount_enabled: 'true'
+        - name: Fail if Borgmatic accepted the flag
+          ansible.builtin.fail:
+            msg: Invalid mount flag was accepted.
+      rescue:
+        - name: Verify Borgmatic control validation rejected the flag
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Validate Borgmatic backup control settings'
+
+    - name: Reject a non-boolean Resticprofile mount flag
+      block:
+        - name: Invoke Resticprofile with an invalid flag
+          ansible.builtin.include_role:
+            name: resticprofile_backup
+          vars:
+            resticprofile_mount_enabled: 'true'
+        - name: Fail if Resticprofile accepted the flag
+          ansible.builtin.fail:
+            msg: Invalid mount flag was accepted.
+      rescue:
+        - name: Verify Resticprofile control validation rejected the flag
+          ansible.builtin.assert:
+            that: ansible_failed_task.name == 'Validate Resticprofile role control settings'
+
+    - name: Reject an unsafe Borgmatic mount path before changing anything
+      block:
+        - name: Invoke Borgmatic with a root mount path
+          ansible.builtin.include_role:
+            name: borgmatic_backup
+          vars:
+            borgmatic_backup_mount_enabled: true
+            borgmatic_backup_mount_dir: /
+        - name: Fail if Borgmatic accepted root
+          ansible.builtin.fail:
+            msg: Root mount path was accepted.
+      rescue:
+        - name: Verify Borgmatic reached the actual read-only safety probe
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name == 'Report mount preflight failure'
+              - "'non-root' in ansible_failed_result.msg"
+
+    - name: Reject an unsafe Resticprofile mount path before changing anything
+      block:
+        - name: Invoke Resticprofile with a root mount path
+          ansible.builtin.include_role:
+            name: resticprofile_backup
+          vars:
+            resticprofile_mount_enabled: true
+            resticprofile_mount_dir: /
+        - name: Fail if Resticprofile accepted root
+          ansible.builtin.fail:
+            msg: Root mount path was accepted.
+      rescue:
+        - name: Verify Resticprofile reached the actual read-only safety probe
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.name == 'Report mount preflight failure'
+              - "'non-root' in ansible_failed_result.msg"
